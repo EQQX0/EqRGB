@@ -85,10 +85,6 @@ The ids come from the device's name and where it is plugged in. Move a USB devic
 
 When a device can't take a color, its row says why. Diagnostics logs each device that appears, disappears or fails (`device_seen`, `device_gone`, `device_apply`), and the debug report lists each one with its id, location, color and last error.
 
-## Wallpaper
-
-With Wallpaper Engine installed, a **Wallpaper** button lists what you have subscribed to or made. Pick a screen, or all of them, and click a wallpaper. Wallpaper Engine draws it, so scene, video and web wallpapers all work. Profiles save the wallpaper on each screen along with your colors and cooler picture.
-
 ## Your original lighting
 
 The first time EqRGB finds a device, before it changes anything, it saves that device's mode, colors, brightness and speed to `original.json` in the install folder. A device you plug in later is saved the first time it is found. A device saved once is never saved again, so the file keeps what you had before EqRGB.
@@ -125,7 +121,6 @@ From a script: `rgbctl exit all leave`, `rgbctl exit ram effect`, `rgbctl exit f
 | `revive_ram` | `true` (default) lets Rescan fix Corsair RAM that ignores colours (a stick stuck in bootloader mode). If iCUE is installed and closed, Rescan opens it minimized for up to a minute so Corsair's service switches the stick back, then quits it. If that fails, the next rescans within 3 minutes skip it. `false` turns this off |
 | `check_updates` | `true` (default) checks GitHub for a new release when the app starts and every six hours. `false` stops the automatic checks; **Check for updates** in Diagnostics still works |
 | `deepcool_path` | Path to DeepCool.exe if it is not in `C:\DeepCool` |
-| `wallpaper_engine_path` | Wallpaper Engine's folder, if EqRGB can't find it through Steam |
 | `core_log_level` | How much OpenRGB logs: `info` (default), `verbose` or `debug`. `debug` lists every detector it tries. Takes effect when the lighting daemon starts |
 
 ## Command line
