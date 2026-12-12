@@ -2153,6 +2153,33 @@ def find_monitor(match=PREFERRED_MONITOR):
     return found[0] if found else None
 
 
+WINDOW_SIZE = (1200, 1150)  # header, profiles, lighting and cooler at full size, title bar included
+
+
+def window_size(work_width, work_height):
+    """The opening size: WINDOW_SIZE, cut to the screen's work area (the screen without the taskbar)."""
+    return min(WINDOW_SIZE[0], work_width), min(WINDOW_SIZE[1], work_height)
+
+
+def opening_size():
+    """window_size() for the monitor the window will open on, in the unscaled pixels create_window takes."""
+    u = ctypes.windll.user32
+    try:
+        target = find_monitor() if PREFERRED_MONITOR else None
+        if target:
+            work = target[1]
+        else:
+            work = ctypes.wintypes.RECT()
+            u.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)  # SPI_GETWORKAREA: the primary monitor
+        scale = u.GetDpiForSystem() / 96
+        width, height = int((work.right - work.left) / scale), int((work.bottom - work.top) / scale)
+        if width >= 900 and height >= 600:
+            return window_size(width, height)
+    except Exception:
+        log.exception("couldn't read the screen size; opening at the smallest size")
+    return 900, 600
+
+
 def move_to_preferred_monitor():
     """Center the window on the preferred monitor (unless it's already there). No-op if that monitor is absent."""
     if not PREFERRED_MONITOR:
@@ -2333,7 +2360,9 @@ def main():
     log.info("state loaded: color=%s mode=%s brightness=%s presets=%d phone_enabled=%s sync_accent=%s", app.state.get("color"),
              app.state.get("mode"), app.state.get("brightness"), len(app.presets), app.state.get("phone_enabled"),
              app.state.get("sync_accent"))
-    app.window = webview.create_window(TITLE, url, js_api=Api(app), width=1060, height=640,
+    width, height = opening_size()
+    log.info("window opens at %dx%d", width, height)
+    app.window = webview.create_window(TITLE, url, js_api=Api(app), width=width, height=height,
                                        min_size=(900, 600), background_color="#0d0d11",
                                        hidden="--tray" in sys.argv)
     app.window.events.loaded += app.on_loaded

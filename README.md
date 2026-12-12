@@ -79,7 +79,7 @@ OpenRGB files some fan hubs, docks and mats as "accessory", "light" or "unknown"
 
 ## One device at a time
 
-Pick a group and the app lists what is connected, by brand: each RAM stick, keyboard and mouse, and each fan header on your board. Click one to give it its own color. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color for "All RAM" (or "All") replaces the ones you set on single devices inside it. Presets and profiles save them.
+Pick a group and press **Advanced**. The app lists what is connected, by brand: each RAM stick, keyboard and mouse, and each fan header on your board. Click one to give it its own color. Close **Advanced** and your picks go to the whole group again. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color for "All RAM" (or "All") replaces the ones you set on single devices inside it. Presets and profiles save them.
 
 The ids come from the device's name and where it is plugged in. Move a USB device to another port and it takes the group color until you set it again. Fan headers with different colors use the board's Direct mode, so the board shows its own stored lighting after a shutdown.
 
