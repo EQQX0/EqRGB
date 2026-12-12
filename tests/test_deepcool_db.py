@@ -115,6 +115,36 @@ class ScreenSwitchTest(unittest.TestCase):
                 cooler.details(False)
         self.start.assert_called_once()
 
+    def add_screen_setting(self):
+        db.put("!l142!L142_abc_modelConfig", json.dumps({"brightnessControl": 100, "isMirror": False}), self.folder)
+
+    def screen_setting(self):
+        return db.read_json("!l142!L142_abc_modelConfig", self.folder)
+
+    def test_brightness_is_set_and_the_rest_of_the_setting_kept(self):
+        self.add_screen_setting()
+        for level in (0, 100):
+            cooler.brightness(level)
+            self.assertEqual(self.screen_setting(), {"brightnessControl": level, "isMirror": False})
+        self.assertEqual(self.start.call_count, 2)
+
+    def test_brightness_and_readouts_change_with_one_restart(self):
+        self.add_screen_setting()
+        cooler.brightness(0, details=False)
+        self.assertEqual(self.screen_setting()["brightnessControl"], 0)
+        self.assertEqual(cooler.screen_flags(), {"details": False})
+        self.assertEqual(self.start.call_count, 1)
+
+    def test_the_same_brightness_leaves_deepcool_running(self):
+        self.add_screen_setting()
+        cooler.brightness(100)
+        self.stop.assert_not_called()
+
+    def test_brightness_without_a_screen_setting_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            cooler.brightness(0)
+        self.stop.assert_not_called()
+
     def test_the_screen_power_setting_is_left_alone(self):
         cooler.details(False)
         self.assertEqual(db.read_json(DEVICE, self.folder)["options"]["screenStatus"], 1)

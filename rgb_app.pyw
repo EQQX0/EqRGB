@@ -117,7 +117,7 @@ CONTROL_METHODS = {"init", "identify", "set_color", "set_brightness", "set_mode"
                    "rescan", "set_sync_accent", "set_exit"}
 FW_RULE = "EqRGB Phone"
 # What a phone may call. Deliberately excludes desktop-only things (file dialog, calibration test mode).
-PHONE_METHODS = {"init", "identify", "set_color", "set_brightness", "set_mode", "set_exit", "apply_preset", "save_preset",
+PHONE_METHODS = {"init", "identify", "set_color", "set_brightness", "set_mode", "apply_preset", "save_preset",
                  "update_preset", "delete_preset", "restore_preset", "restore_screen", "rescan", "set_sync_accent",
                  "monitors_off", "save_profile", "update_profile", "delete_profile", "restore_profile",
                  "apply_profile", "calibrate", "set_calibration", "reset_calibration", "apply_screen", "discard_staged", "log_client",
@@ -1058,14 +1058,14 @@ class App:
         self.sync_screen()
 
     def sync_screen(self, after_job=False):
-        """Lights off, or the Screen switch off, blacks out the cooler screen; otherwise its picture comes back.
+        """Lights off blacks out the cooler screen; otherwise its picture comes back.
 
         after_job: called when a screen job ends. A job that failed isn't repeated that way (each try restarts
         DeepCool); the next lights change tries again.
         """
         if not cooler.installed():  # no DeepCool here: nothing to black out, and no log to fail on at every colour change
             return
-        want_dark = self.state["mode"] == "off" or bool(self.state.get("cooler_off"))
+        want_dark = self.state["mode"] == "off"
         if not after_job:
             self._screen_gave_up = None
         elif self._screen_gave_up == want_dark:
@@ -2007,8 +2007,8 @@ class App:
         self.run_screen(go, "Converting %s…" % shown, "Now on your cooler", kind="cooler_apply", meta=meta, src=path)
 
     def set_screen_on(self, on):
-        """The Screen switch. Off plays the black clip and hides the readouts drawn over it; on brings back both.
-        DeepCool's own screen power setting is left alone."""
+        """The Screen switch. Off takes the panel's brightness to 0 and hides the readouts; on brings back 100 and them.
+        The picture and DeepCool's own screen power setting are left alone."""
         if self.screen_busy:
             return {"error": "The cooler screen is busy, try again in a moment."}
         was_off = bool(self.state.get("cooler_off"))
@@ -2020,26 +2020,23 @@ class App:
         log.info("cooler screen -> %s", "on" if on else "off")
 
         def go():
-            dark = not on or self.state["mode"] == "off"
             try:
                 if on:
-                    self._screen_switched_on()
-                elif cooler.details():
-                    self.state["cooler_details_back"] = True
-                    cooler.details(False)
-                if dark:
-                    cooler.blank()
+                    self._light_screen()
+                    if self.state["mode"] != "off":  # an older version switched off with a black clip
+                        cooler.unblank()
+                        self._screen_dark = False
                 else:
-                    cooler.unblank()
+                    showing = cooler.details()
+                    cooler.brightness(0, details=False if showing else None)
+                    if showing:
+                        self.state["cooler_details_back"] = True
             except Exception:
-                self._screen_gave_up = dark
                 if was_off:
                     self.state["cooler_off"] = True
                 else:
                     self.state.pop("cooler_off", None)
                 raise
-            else:
-                self._screen_dark = dark
             finally:
                 rgb.save_state(self.state)
                 if self.tray:
@@ -2049,10 +2046,13 @@ class App:
         return {"ok": True}
 
     def _screen_switched_on(self):
-        """Forget the Screen switch being off, and give back the readouts it hid."""
-        self.state.pop("cooler_off", None)
-        if self.state.pop("cooler_details_back", False):
-            cooler.details(True)
+        """Forget the Screen switch being off, turning the panel and its readouts back on."""
+        if self.state.pop("cooler_off", None) or self.state.get("cooler_details_back"):
+            self._light_screen()
+
+    def _light_screen(self):
+        cooler.brightness(100, details=True if self.state.get("cooler_details_back") else None)
+        self.state.pop("cooler_details_back", None)
 
     def set_screen_details(self, on):
         """Show or hide the readouts (time, CPU, temperature) DeepCool draws over the cooler picture."""

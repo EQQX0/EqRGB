@@ -89,9 +89,9 @@ When a device can't take a color, its row says why. Diagnostics logs each device
 
 The first time EqRGB finds a device, before it changes anything, it saves that device's mode, colors, brightness and speed to `original.json` in the install folder. A device you plug in later is saved the first time it is found. A device saved once is never saved again, so the file keeps what you had before EqRGB.
 
-To go back, press **Original** in the app and then **Restore now**, or run `rgbctl original` (or `python rgb.py original`). Pick any color to take over again. Uninstalling restores it too, before the app is removed.
+To go back, run `rgbctl original` (or `python rgb.py original`). Pick any color to take over again. Uninstalling restores it too, before the app is removed.
 
-Most devices can't report the colors they show. OpenRGB then reads back Direct, Static or Off with every color black, and restoring that would switch the lights off, so EqRGB treats such a device as unreadable. On the PC this was tested on (Corsair DDR5, ASUS Aura board, Logitech keyboard and mouse) no device could be read. For unreadable devices, the Original window lets you choose per group what they show on Original and on uninstall:
+Most devices can't report the colors they show. OpenRGB then reads back Direct, Static or Off with every color black, and restoring that would switch the lights off, so EqRGB treats such a device as unreadable. On the PC this was tested on (Corsair DDR5, ASUS Aura board, Logitech keyboard and mouse) no device could be read. For unreadable devices, `rgbctl exit <group> <choice>` sets per group what they show on `original` and on uninstall:
 
 | Choice | What happens |
 |--------|--------------|
@@ -186,7 +186,7 @@ Razer devices that keep their own colors are usually being driven by Razer Synap
 
 Close iCUE and OpenRGB before using this app. Two programs talking to the RAM at once can push Corsair sticks into bootloader mode, where they ignore colors until iCUE's service resets them.
 
-The cooler screen feature needs a DeepCool LT-series cooler with the DeepCool app installed. The **Screen** switch turns the picture off: the app plays a black clip and hides the readouts, and puts both back when you switch it on. The panel itself stays powered. Choosing a new picture switches it back on.
+The cooler screen feature needs a DeepCool LT-series cooler with the DeepCool app installed. The **Screen** switch sets the panel's brightness: 0 when you turn it off and 100 when you turn it on. Off also hides the time and temperature readouts, and on brings them back. Your picture stays in place and the panel stays powered. Choosing a new picture switches it back on.
 
 ## Security notes
 

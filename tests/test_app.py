@@ -257,8 +257,9 @@ class ScreenTest(unittest.TestCase):
 class CoolerPowerTest(unittest.TestCase):
     def setUp(self):
         self.jobs = []
-        self.shown, self.dark = [True], [False]  # the readouts; the black clip
+        self.shown, self.dark, self.level = [True], [False], [100]  # readouts; black clip; panel brightness
         for name, fn in (("installed", lambda: True), ("is_blank", lambda: self.dark[0]),
+                         ("brightness", self.set_panel),
                          ("details", lambda on=None: self.shown[0] if on is None else self.shown.__setitem__(0, on)),
                          ("blank", lambda: self.dark.__setitem__(0, True)),
                          ("unblank", lambda: self.dark.__setitem__(0, False))):
@@ -269,46 +270,73 @@ class CoolerPowerTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def set_panel(self, level, details=None):
+        self.level[0] = level
+        if details is not None:
+            self.shown[0] = details
+
     def app(self, **state):
         a = bare_app(**state)
         a.run_screen = lambda fn, *args, **kw: self.jobs.append(fn)
         return a
 
-    def test_off_blacks_out_and_hides_the_readouts_then_on_brings_both_back(self):
+    def switch(self, a, on):
+        a.set_screen_on(on)
+        self.jobs.pop()()
+
+    def test_off_sets_brightness_0_and_on_sets_100(self):
         a = self.app()
-        a.set_screen_on(False)
-        self.jobs.pop()()
-        self.assertEqual((self.dark[0], self.shown[0]), (True, False))
-        a.set_screen_on(True)
-        self.jobs.pop()()
-        self.assertEqual((self.dark[0], self.shown[0]), (False, True))
+        self.switch(a, False)
+        self.assertEqual(self.level[0], 0)
+        self.switch(a, True)
+        self.assertEqual(self.level[0], 100)
         self.assertNotIn("cooler_off", a.state)
+
+    def test_off_hides_the_readouts_and_on_brings_them_back(self):
+        a = self.app()
+        self.switch(a, False)
+        self.assertEqual((self.shown[0], self.dark[0]), (False, False))  # the picture itself is left in place
+        self.switch(a, True)
+        self.assertTrue(self.shown[0])
 
     def test_readouts_that_were_hidden_stay_hidden(self):
         self.shown[0] = False
         a = self.app()
         for on in (False, True):
-            a.set_screen_on(on)
-            self.jobs.pop()()
+            self.switch(a, on)
         self.assertFalse(self.shown[0])
 
-    def test_the_lights_do_not_wake_a_screen_that_was_switched_off(self):
+    def test_choosing_a_picture_brings_the_readouts_back_too(self):
+        a = self.app()
+        self.switch(a, False)
+        a.set_screen("pic.png", "pic")
+        with mock.patch.object(m.cooler, "set_screen"), \
+                mock.patch.object(m, "cooler_preview", return_value=("k", "", "")):
+            self.jobs.pop()()
+        self.assertEqual((self.level[0], self.shown[0]), (100, True))
+
+    def test_on_also_brings_back_what_an_older_version_hid(self):
+        self.dark[0], self.shown[0] = True, False
+        a = self.app(cooler_off=True, cooler_details_back=True)
+        self.switch(a, True)
+        self.assertEqual((self.level[0], self.dark[0], self.shown[0]), (100, False, True))
+
+    def test_the_lights_do_not_touch_a_screen_that_was_switched_off(self):
         a = self.app(cooler_off=True)
-        a._screen_dark = self.dark[0] = True
+        a._screen_dark = False
         a.sync_screen()
         self.assertEqual(self.jobs, [])
 
-    def test_turning_it_on_with_the_lights_off_leaves_it_dark(self):
+    def test_turning_it_on_with_the_lights_off_leaves_the_picture_dark(self):
         a = self.app(mode="off", cooler_off=True)
         self.dark[0] = True
-        a.set_screen_on(True)
-        self.jobs.pop()()
-        self.assertTrue(self.dark[0])
+        self.switch(a, True)
+        self.assertEqual((self.level[0], self.dark[0]), (100, True))
 
     def test_a_failed_switch_goes_back(self):
         a = self.app()
-        a.set_screen_on(False)
-        with mock.patch.object(m.cooler, "blank", side_effect=OSError("locked")):
+        with mock.patch.object(m.cooler, "brightness", side_effect=OSError("locked")):
+            a.set_screen_on(False)
             with self.assertRaises(OSError):
                 self.jobs.pop()()
         self.assertNotIn("cooler_off", a.state)
@@ -320,14 +348,14 @@ class CoolerPowerTest(unittest.TestCase):
         self.assertNotIn("cooler_off", a.state)
 
     def test_choosing_a_picture_switches_the_screen_back_on(self):
-        a = self.app(cooler_off=True, cooler_details_back=True)
-        self.shown[0] = False
+        self.level[0] = 0
+        a = self.app(cooler_off=True)
         a.set_screen("pic.png", "pic")
         with mock.patch.object(m.cooler, "set_screen"), \
                 mock.patch.object(m, "cooler_preview", return_value=("k", "", "")):
             self.jobs.pop()()
         self.assertNotIn("cooler_off", a.state)
-        self.assertTrue(self.shown[0])
+        self.assertEqual(self.level[0], 100)
 
 
 class WatchTest(unittest.TestCase):

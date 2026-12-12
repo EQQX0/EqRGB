@@ -237,19 +237,11 @@
   .preset i { width: 18px; height: 18px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
   .preset i.split { background: conic-gradient(var(--a) 0 50%, var(--b) 0 100%); }
   .sechead { display: flex; align-items: center; justify-content: space-between; }
-  /* Edit / Done: switches clicks on presets (or profiles) from "apply" to "open it to edit", on every screen */
-  .linkbtn {
-    display: inline-flex; align-items: center; height: 28px; margin: -6px -8px -6px 0; padding: 0 10px; border: 0; border-radius: 8px;
-    background: none; color: var(--focus); font-size: 13.5px; font-weight: 500; transition: background .15s var(--ease);
-  }
-  .linkbtn:hover { background: var(--surface-2); }
-  .linkbtn[aria-pressed="true"] { background: var(--surface-3); }
+  /* no Edit button: right-click a preset or profile (hold it on a phone) to edit it */
+  .edithint { font-size: 12px; color: var(--muted); }
+  .preset, .ptile { -webkit-touch-callout: none; }
   .preset.add { background: transparent; border-style: dashed; color: var(--muted); padding: 0 14px 0 10px; }
   .preset.add:hover { color: var(--text); }
-  .preset .pen { display: none; color: var(--muted); }
-  /* edit mode (touch): same chips, a pencil says "tap to edit", the outline brightens */
-  .presets.editing .preset[data-i] { border-color: var(--border-strong); background: var(--surface-3); }
-  .presets.editing .preset .pen { display: inline-flex; }
   .phint { margin: -4px 0 0; font-size: 13px; color: var(--muted); }
 
   /* ---------- preset sheet ---------- */
@@ -266,13 +258,6 @@
   }
   .opt:has(input:checked) { border-color: var(--focus); background: var(--surface-2); }
   .opt.static { cursor: default; }
-  .exitrow { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; min-height: 46px; }
-  .exitrow select, .exitrow input[type=color] {
-    height: 40px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border-strong); color: var(--text);
-    font-size: 14px; padding: 0 10px;
-  }
-  .exitrow input[type=color] { width: 46px; padding: 3px; }
-  .exitrow input[type=color][hidden] { display: none; }
   .note { font-size: 13px; color: var(--muted); line-height: 1.45; margin: 0; }
   .opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--focus); flex: none; }
   .optsw i { width: 28px; height: 28px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
@@ -292,7 +277,7 @@
   /* ---------- profiles ---------- */
   .profiles { grid-column: 1 / -1; min-width: 0; }   /* min-width: the strip scrolls inside the card instead of widening the page */
   .pnote { font-size: 13px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .profiles .linkbtn { margin-left: auto; }
+  .profiles .edithint { margin-left: auto; }
   /* one row that scrolls sideways, so more profiles never make the desktop window shrink to fit */
   .ptiles {
     display: grid; grid-auto-flow: column; grid-auto-columns: 168px; gap: 10px; min-width: 0;
@@ -313,7 +298,6 @@
   .ptile .pbar i { width: 16px; height: 16px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
   .ptile .pbar i.split { background: conic-gradient(var(--a) 0 50%, var(--b) 0 100%); }
   .ptile .pname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ptile .pen { display: none; color: var(--muted); }
   .ptile .ontag {
     position: absolute; top: 6px; left: 6px; display: none; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
     border-radius: 999px; background: rgba(10, 10, 14, .72); color: var(--text); font-size: 11.5px; font-weight: 600;
@@ -323,8 +307,6 @@
   .ptile.add { background: transparent; border-style: dashed; border-color: var(--border-strong); color: var(--muted); }
   .ptile.add .thumb { background: transparent; }
   .ptile.add:hover { color: var(--text); }
-  .ptiles.editing .ptile[data-i] { border-color: var(--border-strong); background: var(--surface-3); }
-  .ptiles.editing .ptile .pen { display: inline-flex; }
   #toasts {
     position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 50;
     display: flex; flex-direction: column-reverse; align-items: center; gap: 8px;
@@ -353,10 +335,10 @@
   @keyframes powerPulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 40% { box-shadow: 0 0 0 6px var(--c-glow); } }
 
   /* ---------- press + pop animations ---------- */
-  .btn, .ghost, .preset, .target, .linkbtn, .icobtn, .seg button, .ptile, .opt, .switch {
+  .btn, .ghost, .preset, .target, .icobtn, .seg button, .ptile, .opt, .switch {
     transition: transform var(--dur-press) var(--ease), background .15s, border-color .15s, color .15s, box-shadow .2s, opacity .2s, filter .2s;
   }
-  .btn:active, .ghost:active, .preset:active, .target:active, .linkbtn:active, .icobtn:active,
+  .btn:active, .ghost:active, .preset:active, .target:active, .icobtn:active,
   .seg button:active, .ptile:active, .opt:active { transform: scale(.95); }
   .switch:active .knob { width: 22px; }
   .switch .knob { transition: transform .2s var(--ease), width .12s var(--ease); }
@@ -606,7 +588,6 @@
     .num { height: 48px; }
     .preset { height: 48px; font-size: 14px; }
     .target { min-height: 56px; }
-    .linkbtn { justify-content: center; height: 48px; min-width: 64px; margin: -14px -12px -14px 0; padding: 0 12px; border-radius: 12px; }   /* big target, no extra row height */
     .preset { padding-right: 16px; }
     .field input:not([type=radio]) { height: 50px; }
     .opt { min-height: 56px; }
@@ -624,7 +605,6 @@
     .remote header #accentSw { order: 3; }
     .remote header #rescan { order: 4; }
     .remote header #monitorsOff { order: 5; }
-    .remote header #original { order: 6; }
     .remote header .switch, .remote header .ghost {
       flex: 1 1 calc(50% - 5px); justify-content: center; margin: 0 !important;
     }
@@ -692,10 +672,6 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
           Rescan
         </button>
-        <button class="ghost" id="original" style="margin-left:0" title="Put every device back the way it was before EqRGB first changed it. Pick any color to take over again.">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36"/><path d="M3 3v6h6"/></svg>
-          Original
-        </button>
         <button class="ghost" id="monitorsOff" style="margin-left:0" title="Turn your monitors off. Move the mouse or press a key to wake them.">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           Monitors off
@@ -726,8 +702,7 @@
     <!-- Profiles: a lighting setup and a cooler picture, applied together -->
     <section class="card profiles" aria-label="Profiles">
       <div class="card-head"><h2>Profiles</h2><span class="pnote" id="prNote">Colors and cooler picture together</span>
-        <button class="linkbtn" id="profEdit" aria-pressed="false" aria-controls="profiles">Edit</button></div>
-      <p class="phint" id="profHint" style="display:none">Tap a profile to rename it, update it or delete it.</p>
+        <span class="edithint">Right-click to edit</span></div>
       <div class="ptiles" id="profiles"></div>
     </section>
 
@@ -765,8 +740,7 @@
       </div>
 
       <div class="section dim">
-        <div class="sechead"><span class="label">Presets</span><button class="linkbtn" id="presetEdit" aria-pressed="false" aria-controls="presets">Edit</button></div>
-        <p class="phint" id="presetHint" style="display:none">Tap a preset to rename it, change its colors or delete it.</p>
+        <div class="sechead"><span class="label">Presets</span><span class="edithint">Right-click to edit</span></div>
         <div class="presets" id="presets"></div>
       </div>
     </section>
@@ -993,21 +967,6 @@
   </form>
 </div>
 
-<div class="scrim sheet" id="osheet" role="dialog" aria-modal="true" aria-labelledby="oTitle">
-  <div class="dialog">
-    <h3 id="oTitle">Original lighting</h3>
-    <p class="note">Devices whose lighting EqRGB could read before it first changed them go back to it. Most
-      devices can't be read; choose what those show here. "Leave as is" hands them back: EqRGB restarts their
-      own app (G HUB, iCUE, Synapse, SteelSeries GG, NZXT CAM) so it puts its lighting back. Armoury Crate and MSI
-      Center you open yourself. Uninstalling uses the same choices.</p>
-    <div class="field" id="oRows"></div>
-    <div class="foot">
-      <button type="button" class="btn" id="oCancel">Close</button>
-      <button type="button" class="btn primary" id="oGo">Restore now</button>
-    </div>
-  </div>
-</div>
-
 <div class="scrim sheet" id="prsheet" role="dialog" aria-modal="true" aria-labelledby="prTitle">
   <form class="dialog" id="prForm" autocomplete="off">
     <h3 id="prTitle">Edit profile</h3>
@@ -1178,15 +1137,21 @@ function swatch(p) {
   const other = [...Object.values(p.groups || {}), ...Object.values(p.devices || {})].find(g => g !== p.color);
   return other ? `<i class="split" style="--a:#${p.color};--b:#${other}"></i>` : `<i style="background:#${p.color}"></i>`;
 }
-const PEN = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
+// Right-click (or the keyboard's menu key) edits; on a phone, holding does. iPhones send no contextmenu, hence the timer.
+function editable(el, open) {
+  let timer, held = false;
+  el.oncontextmenu = e => { e.preventDefault(); clearTimeout(timer); open(); };
+  el.onpointerdown = e => { held = false; if (e.pointerType === "touch") timer = setTimeout(() => { held = true; open(); }, 500); };
+  el.onpointerup = el.onpointerleave = el.onpointercancel = () => clearTimeout(timer);
+  el.addEventListener("click", e => { if (held) { held = false; e.stopImmediatePropagation(); } }, true);   // letting go isn't a tap
+}
 function renderPresets() {
-  const ed = $("presets").classList.contains("editing");
   $("presets").innerHTML = presets.map((p, i) =>
-    `<button class="preset" data-i="${i}" title="${ed ? "Edit" : "Apply"} ${esc(p.name)}">${swatch(p)}<span class="pname">${esc(p.name)}</span><span class="pen">${PEN}</span></button>`
+    `<button class="preset" data-i="${i}" title="Apply ${esc(p.name)}">${swatch(p)}<span class="pname">${esc(p.name)}</span></button>`
   ).join("") +
     `<button class="preset add" id="addPreset"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Save current</button>`;
+  $("presets").querySelectorAll(".preset[data-i]").forEach(b => editable(b, () => openSheet(+b.dataset.i, b)));
   $("presets").querySelectorAll(".preset[data-i]").forEach(b => b.onclick = () => {
-    if ($("presets").classList.contains("editing")) return openSheet(+b.dataset.i, b);   // edit mode: a tap edits instead of applying
     if (blocked(b)) return;
     const p = presets[b.dataset.i];
     S.color = p.color; S.groups = { ...(p.groups || {}) }; S.device_colors = { ...(p.devices || {}) }; S.mode = "static"; target = "all";
@@ -1242,15 +1207,8 @@ $("psCancel").onclick = closeSheet;
 $("psDelete").onclick = () => { const i = editing; closeSheet(); deletePreset(i); };
 $("psheet").addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 $("psheet").addEventListener("click", e => { if (e.target === $("psheet")) closeSheet(); });   // tap outside the sheet
-$("presetEdit").onclick = () => {   // edit mode: picking a preset opens it instead of applying it
-  const on = $("presets").classList.toggle("editing");
-  $("presetEdit").setAttribute("aria-pressed", on);
-  $("presetEdit").textContent = on ? "Done" : "Edit";
-  $("presetHint").style.display = on ? "" : "none";
-  renderPresets();   // titles say Edit instead of Apply
-};
-// "Tap" on a phone, "Click" with a mouse
-if (!touch.matches) ["presetHint", "profHint"].forEach(id => $(id).textContent = $(id).textContent.replace(/^Tap/, "Click"));
+// a phone holds instead of right-clicking
+if (touch.matches) document.querySelectorAll(".edithint").forEach(el => el.textContent = "Hold to edit");
 
 // ---------- profiles ----------
 // A profile is a preset plus the cooler picture. Tap applies both; editing works like presets (same sheet pattern).
@@ -1260,15 +1218,14 @@ const profileOn = p => !!S && S.mode !== "off" && p.color === S.color && (!FEATU
   TARGETS.slice(1).every(([t]) => ((p.groups || {})[t] || p.color) === ((S.groups || {})[t] || S.color)) &&
   sameColors(p.devices, S.device_colors);
 function renderProfiles() {
-  const ed = $("profiles").classList.contains("editing");
   $("profiles").innerHTML = profiles.map((p, i) =>
-    `<span class="ptwrap"><button class="ptile" data-i="${i}" aria-current="${profileOn(p)}" title="${ed ? "Edit" : "Apply"} ${esc(p.name)}">` +
+    `<span class="ptwrap"><button class="ptile" data-i="${i}" aria-current="${profileOn(p)}" title="Apply ${esc(p.name)}">` +
     `<span class="thumb">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy">` : ""}<span class="ontag">On</span></span>` +
-    `<span class="pbar">${swatch(p)}<span class="pname">${esc(p.name)}</span><span class="pen">${PEN}</span></span></button></span>`
+    `<span class="pbar">${swatch(p)}<span class="pname">${esc(p.name)}</span></span></button></span>`
   ).join("") +
     `<span class="ptwrap"><button class="ptile add" id="addProfile" aria-label="Save current colors and cooler picture as a profile"><span class="thumb">${PLUS}</span><span class="pbar"><span class="pname">Save current</span></span></button></span>`;
+  $("profiles").querySelectorAll(".ptile[data-i]").forEach(b => editable(b, () => openProfile(+b.dataset.i, b)));
   $("profiles").querySelectorAll(".ptile[data-i]").forEach(b => b.onclick = () => {
-    if ($("profiles").classList.contains("editing")) return openProfile(+b.dataset.i, b);
     if (blocked(b)) return;
     replay(b, "pop");
     applyProfile(profiles[b.dataset.i]);
@@ -1344,13 +1301,6 @@ $("prCancel").onclick = closeProfile;
 $("prDelete").onclick = () => { const i = profEditing; closeProfile(); deleteProfile(i); };
 $("prsheet").addEventListener("keydown", e => { if (e.key === "Escape") closeProfile(); });
 $("prsheet").addEventListener("click", e => { if (e.target === $("prsheet")) closeProfile(); });
-$("profEdit").onclick = () => {
-  const on = $("profiles").classList.toggle("editing");
-  $("profEdit").setAttribute("aria-pressed", on);
-  $("profEdit").textContent = on ? "Done" : "Edit";
-  $("profHint").style.display = on ? "" : "none";
-  renderProfiles();
-};
 window.rgbProfiles = p => { profiles = p; renderProfiles(); };
 
 // ---------- toasts ----------
@@ -1425,9 +1375,7 @@ function applyLocks() {
   const off = isOff();
   const set = (el, on) => { if (!el) return; el.setAttribute("aria-disabled", on); if (el.matches(".preset,.ptile,#calOpen")) el.classList.toggle("locked", on); };
   document.querySelectorAll("#targets .target, #devices button, #r,#g,#b,#rn,#gn,#bn,#hex,#bright").forEach(el => set(el, off));
-  const editing = id => $(id).classList.contains("editing");
-  document.querySelectorAll("#presets .preset[data-i]").forEach(el => set(el, off && !editing("presets")));
-  document.querySelectorAll("#profiles .ptile[data-i]").forEach(el => set(el, off && !editing("profiles")));
+  document.querySelectorAll("#presets .preset[data-i], #profiles .ptile[data-i]").forEach(el => set(el, off));
   set($("calOpen"), off);
 }
 
@@ -1513,38 +1461,6 @@ $("bright").addEventListener("input", e => {
 });
 $("bright").addEventListener("change", () => { if (!isOff()) toast(`Brightness ${S.brightness}%`, { key: "bright", ms: 1800 }); });
 $("rescan").onclick = () => { api.rescan(); toast("Rescanning devices…", { kind: "info", key: "rescan" }); };
-const EXIT_OPTS = [["leave", "Leave as is"], ["effect", "Built-in effect"], ["color", "Color"]];
-function exitOf(g) { const ex = S.exit || {}; return ex[g] || ex.all || "leave"; }
-function renderExit() {
-  $("oRows").innerHTML = CAL_DEVICES.map(([g, label]) => {
-    const v = exitOf(g), hex = /^[0-9A-F]{6}$/i.test(v);
-    return `<div class="exitrow"><span>${label}</span>
-      <select data-g="${g}" aria-label="${label} on exit">${EXIT_OPTS.map(([k, l]) =>
-        `<option value="${k}"${(hex ? "color" : v) === k ? " selected" : ""}>${l}</option>`).join("")}</select>
-      <input type="color" data-g="${g}" value="#${hex ? v : "FFFFFF"}"${hex ? "" : " hidden"} aria-label="${label} exit color"></div>`;
-  }).join("");
-}
-function setExit(g, v) { S.exit = { ...(S.exit || {}), [g]: v }; api.set_exit(g, v); }
-$("oRows").addEventListener("change", e => {
-  const g = e.target.dataset.g, row = e.target.closest(".exitrow"), pick = row.querySelector("input[type=color]");
-  if (e.target.tagName === "SELECT") {
-    pick.hidden = e.target.value !== "color";
-    setExit(g, e.target.value === "color" ? pick.value.slice(1).toUpperCase() : e.target.value);
-  } else {
-    setExit(g, e.target.value.slice(1).toUpperCase());
-  }
-});
-let oFrom = null;
-function closeOriginal() { $("osheet").classList.remove("on"); if (oFrom && document.body.contains(oFrom)) oFrom.focus(); }
-$("original").onclick = e => { oFrom = e.currentTarget; renderExit(); $("osheet").classList.add("on"); $("oGo").focus(); };
-$("oCancel").onclick = closeOriginal;
-$("osheet").addEventListener("keydown", e => { if (e.key === "Escape") closeOriginal(); });
-$("osheet").addEventListener("click", e => { if (e.target === $("osheet")) closeOriginal(); });
-$("oGo").onclick = () => {
-  closeOriginal();
-  S.mode = "original"; render(); api.set_mode("original");
-  toast("Original lighting back. Pick a color to take over again.", { kind: "info", key: "power" });
-};
 $("accentSw").onclick = () => {
   S.sync_accent = S.sync_accent === false; render(); api.set_sync_accent(S.sync_accent);
   toast(S.sync_accent ? "Windows accent will follow your lights" : "Windows accent sync off", { key: "accent" });
