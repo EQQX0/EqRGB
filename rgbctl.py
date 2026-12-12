@@ -6,7 +6,10 @@ Every command prints one JSON object on stdout. Exit code 0 = done, 1 = the app 
 
   rgbctl status                     current state: mode, color, per-group colors, brightness, presets, profiles, features
   rgbctl color <color> [--target T] set a color. <color> is RRGGBB, #RRGGBB or a name (red, blue, warm...).
-                                    T is all (default), ram, fans, keyboard, mouse, gpu, audio or other
+                                    T is all (default), fans, ram, keyboard, mouse, gpu, audio, other, or the id of
+                                    one device or fan header as listed by "devices"
+  rgbctl devices                    list the connected devices and fan headers with their ids
+  rgbctl identify <id>              blink one device or fan header, to show which it is
   rgbctl brightness <5-100>
   rgbctl on | off                   off also turns the monitors off, like the Off button
   rgbctl original                   put every device back the way it was before EqRGB (any color takes over again)
@@ -26,6 +29,7 @@ It talks to the running app on 127.0.0.1:47824 using the token in control.token,
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -33,18 +37,23 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = 47824
 TIMEOUT = 20  # seconds to wait for the app
-GROUPS = ("all", "ram", "fans", "keyboard", "mouse", "gpu", "audio", "other")
+GROUPS = ("all", "fans", "ram", "keyboard", "mouse", "gpu", "audio", "other")
+DEVICE = re.compile(r"(%s)-[0-9a-f]{8}(:\d{1,2})?" % "|".join(GROUPS[1:]))  # rgb.TARGET (kept in step by the tests)
+# rgb.py's names (kept in step by the tests; this file needs no other module), then a few of its own
 NAMES = {"red": "FF0000", "green": "00FF00", "blue": "0000FF", "white": "FFFFFF", "yellow": "FFFF00", "cyan": "00FFFF",
-         "magenta": "FF00FF", "purple": "8000FF", "orange": "FF6000", "pink": "FF3090", "warm": "FFB070", "teal": "00C0A0"}
+         "purple": "8000FF", "orange": "FF6000", "pink": "FF0080", "autumn": "FF3C00", "black": "000000",
+         "magenta": "FF00FF", "warm": "FFB070", "teal": "00C0A0"}
 
 COMMANDS = [
     {"name": "status", "args": [], "does": "Return the current lighting state, presets, profiles and features."},
-    {"name": "color", "args": ["color", "--target all|ram|fans|keyboard|mouse|gpu|audio|other"], "does": "Set a static color. Accepts RRGGBB, #RRGGBB or a name."},
+    {"name": "devices", "args": [], "does": "List connected devices and fan headers with the id of each."},
+    {"name": "identify", "args": ["id"], "does": "Blink one device or fan header, to show which it is."},
+    {"name": "color", "args": ["color", "--target all|fans|ram|keyboard|mouse|gpu|audio|other|<device id>"], "does": "Set a static color. Accepts RRGGBB, #RRGGBB or a name."},
     {"name": "brightness", "args": ["percent 5-100"], "does": "Set brightness."},
     {"name": "on", "args": [], "does": "Switch the lights on (static, last color)."},
     {"name": "off", "args": [], "does": "Switch the lights off; the monitors turn off too."},
     {"name": "original", "args": [], "does": "Restore each device's lighting from before EqRGB; a color takes over again."},
-    {"name": "exit", "args": ["all|ram|fans|keyboard|mouse|gpu|audio|other", "leave|effect|color"],
+    {"name": "exit", "args": ["all|fans|ram|keyboard|mouse|gpu|audio|other", "leave|effect|color"],
      "does": "Set what devices whose original lighting can't be read show on original and uninstall."},
     {"name": "presets", "args": [], "does": "List saved presets."},
     {"name": "preset", "args": ["number"], "does": "Apply a preset by its list number."},
@@ -70,6 +79,18 @@ def parse_color(text):
     if len(t) != 6 or any(c not in "0123456789ABCDEF" for c in t):
         fail("%r is not a color. Use RRGGBB, #RRGGBB or one of: %s" % (text, ", ".join(sorted(NAMES))))
     return t
+
+
+def target(text):
+    if text in GROUPS or DEVICE.fullmatch(text):
+        return text
+    raise argparse.ArgumentTypeError("use %s or a device id (see: rgbctl devices)" % ", ".join(GROUPS))
+
+
+def device_id(text):
+    if DEVICE.fullmatch(text):
+        return text
+    raise argparse.ArgumentTypeError("not a device id (see: rgbctl devices)")
 
 
 def token():
@@ -112,11 +133,15 @@ def call(name, *args):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="rgbctl", description="Control EqRGB. Prints JSON.")
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):  # bad arguments are answered in JSON too, with exit code 1
+            fail(message)
+    ap = Parser(prog="rgbctl", description="Control EqRGB. Prints JSON.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("color")
     c.add_argument("color")
-    c.add_argument("--target", default="all", choices=GROUPS)
+    c.add_argument("--target", default="all", type=target)
+    sub.add_parser("identify").add_argument("id", type=device_id)
     b = sub.add_parser("brightness")
     b.add_argument("percent", type=int)
     p = sub.add_parser("preset")
@@ -126,14 +151,17 @@ def main(argv=None):
     ex = sub.add_parser("exit")
     ex.add_argument("group", choices=GROUPS)
     ex.add_argument("choice")
-    for n in ("status", "on", "off", "original", "presets", "profiles", "monitors-off", "rescan", "describe"):
+    for n in ("status", "devices", "on", "off", "original", "presets", "profiles", "monitors-off", "rescan", "describe"):
         sub.add_parser(n)
     a = ap.parse_args(argv)
 
     if a.cmd == "describe":
         out({"ok": True, "commands": COMMANDS, "output": "JSON", "exit_codes": {"0": "done", "1": "refused or bad arguments", "2": "app not running"}})
-    if a.cmd in ("status", "presets", "profiles"):
+    if a.cmd in ("status", "devices", "presets", "profiles"):
         st = request("GET", "/status")
+        if a.cmd == "devices":
+            out({"ok": True, "devices": [{k: d.get(k) for k in ("id", "group", "brand", "label", "detail", "problem", "parts")}
+                                         for d in st.get("state", {}).get("connected", [])]})
         if a.cmd == "presets":
             out({"ok": True, "presets": [{"number": i, **p} for i, p in enumerate(st.get("presets", []))]})
         if a.cmd == "profiles":
@@ -141,6 +169,8 @@ def main(argv=None):
         out({"ok": True, **st})
     if a.cmd == "color":
         call("set_color", a.target, parse_color(a.color))
+    elif a.cmd == "identify":
+        call("identify", a.id)
     elif a.cmd == "brightness":
         if not 5 <= a.percent <= 100:
             fail("brightness must be 5 to 100")
@@ -164,7 +194,7 @@ def main(argv=None):
     elif a.cmd == "rescan":
         call("rescan")
     st = request("GET", "/status").get("state", {})
-    out({"ok": True, "state": {k: st.get(k) for k in ("mode", "color", "groups", "brightness")}})
+    out({"ok": True, "state": {k: st.get(k) for k in ("mode", "color", "groups", "device_colors", "brightness")}})
 
 
 if __name__ == "__main__":

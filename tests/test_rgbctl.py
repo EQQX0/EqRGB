@@ -51,7 +51,7 @@ class RgbctlTest(unittest.TestCase):
     def setUp(self):
         FakeApp.calls, FakeApp.answer = [], None
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeApp)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        threading.Thread(target=self.srv.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
         tmp = tempfile.TemporaryDirectory()
@@ -70,12 +70,32 @@ class RgbctlTest(unittest.TestCase):
             rgbctl.main(list(argv))
         return e.exception.code, json.loads(out.getvalue())
 
+    def test_every_color_name_of_rgb_py_means_the_same_color_here(self):
+        import rgb
+        self.assertEqual({n: rgbctl.NAMES.get(n) for n in rgb.NAMES}, rgb.NAMES)
+
     def test_color_with_target_and_name(self):
         code, res = self.run_ctl("color", "#ff3c00", "--target", "ram")
         self.assertEqual((code, res["ok"]), (0, True))
         self.assertEqual(FakeApp.calls, [("/call/set_color", ["ram", "FF3C00"])])
         self.run_ctl("color", "warm")
         self.assertEqual(FakeApp.calls[-1][1], ["all", "FFB070"])
+
+    def test_one_device_or_fan_header_can_be_targeted_and_identified(self):
+        self.assertEqual(self.run_ctl("color", "red", "--target", "ram-0123abcd")[0], 0)
+        self.assertEqual(FakeApp.calls[-1], ("/call/set_color", ["ram-0123abcd", "FF0000"]))
+        self.run_ctl("color", "red", "--target", "fans-0123abcd:2")
+        self.assertEqual(FakeApp.calls[-1][1][0], "fans-0123abcd:2")
+        self.assertEqual(self.run_ctl("identify", "ram-0123abcd")[0], 0)
+        self.assertEqual(FakeApp.calls[-1], ("/call/identify", ["ram-0123abcd"]))
+        n = len(FakeApp.calls)
+        for argv in (("color", "red", "--target", "toaster"), ("identify", "ram")):
+            self.assertEqual(self.run_ctl(*argv)[0], 1, argv)
+        self.assertEqual(len(FakeApp.calls), n)
+
+    def test_devices_lists_what_is_connected(self):
+        code, res = self.run_ctl("devices")
+        self.assertEqual((code, res["devices"]), (0, []))
 
     def test_bad_input_never_reaches_the_app(self):
         self.assertEqual(self.run_ctl("color", "notacolor")[0], 1)

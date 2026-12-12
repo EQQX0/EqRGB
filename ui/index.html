@@ -156,6 +156,21 @@
   .target[aria-pressed="true"] { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); }
   .target .sw { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
 
+  /* the devices of the selected group, under its button: brand, then each device and fan header */
+  .devices { display: flex; flex-direction: column; gap: 4px; max-height: 290px; overflow-y: auto; padding: 2px; }
+  .devices h3 { margin: 6px 4px 0; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .devrow { display: flex; gap: 6px; align-items: stretch; }
+  .devrow.part { margin-left: 22px; }
+  .dev { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; text-align: left; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+  .dev:hover { background: var(--surface-2); }
+  .dev[aria-pressed="true"] { background: var(--surface-3); border-color: var(--border-strong); }
+  .dev .sw { width: 16px; height: 16px; flex: none; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
+  .dev span.txt { display: flex; flex-direction: column; min-width: 0; font-size: 13.5px; }
+  .dev small { font-size: 12px; color: var(--muted); }
+  .dev small.problem { color: var(--bad); }
+  .devrow .ident { flex: none; align-self: center; }
+  @media (pointer: coarse) { .devices { max-height: none; } .dev { min-height: 52px; } }
+
   .editor { display: flex; gap: 16px; align-items: stretch; }
   .preview {
     width: 92px; flex: none; border-radius: 14px; background: var(--c);
@@ -172,7 +187,7 @@
   .hex:focus-within { border-color: var(--focus); }
   .hex span { color: var(--faint); }
   .hex input { border: 0; background: none; width: 100%; outline: none; text-transform: uppercase; letter-spacing: 1px; font: inherit; }
-  .which { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .which { font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
   .chan { display: grid; grid-template-columns: 14px 1fr 58px; align-items: center; gap: 12px; }
   .chan b { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -624,10 +639,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+  /* a slow first load: dim what can't be used yet, but not for the usual instant one */
+  .app[inert] main { animation: waiting .2s .4s forwards; }
+  @keyframes waiting { to { opacity: .5; } }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" inert><!-- nothing answers until the first state is here (render() lifts it) -->
   <header>
     <img class="logo" src="/logo.png" alt="" width="42" height="42">
     <h1>EqRGB</h1>
@@ -705,7 +723,8 @@
         </button>
       </div>
 
-      <div class="targets dim" role="group" aria-label="Device" id="targets"></div>
+      <div class="targets dim" role="group" aria-label="Device group" id="targets"></div>
+      <div class="devices dim" role="group" aria-label="Devices in this group" id="devices" hidden></div>
 
       <div class="editor dim">
         <div class="preview" id="preview" aria-hidden="true"></div>
@@ -1034,8 +1053,8 @@ function applyFeatures(f) {
   FEATURES = Object.assign({ cooler: true, groups: Object.keys(GROUP_LABELS) }, f || {});
   CAL_DEVICES = FEATURES.groups.filter(g => GROUP_LABELS[g]).map(g => [g, GROUP_LABELS[g]]);
   TARGETS = [["all", "All"], ...CAL_DEVICES];
-  if (!TARGETS.some(t => t[0] === target)) target = "all";
-  $("targets").style.gridTemplateColumns = `repeat(${Math.min(TARGETS.length, 4)}, 1fr)`;  // more than 4 wrap
+  if (!TARGETS.some(t => t[0] === groupOf(target))) target = "all";
+  $("targets").style.gridTemplateColumns = `repeat(${Math.min(TARGETS.length, 5)}, 1fr)`;  // more than 5 wrap
   $("coolerCard").hidden = !FEATURES.cooler;
   $("prNote").textContent = FEATURES.cooler ? "Colors and cooler picture together" : "Saved colors you can switch between";
   $("calOpen").hidden = CAL_DEVICES.length < 2;   // nothing to balance with a single device group
@@ -1054,7 +1073,65 @@ function safeColor(c) {
   for (let t = 0.1; luminance(out) < 0.12 && t <= 1; t += 0.1) out = c.map(v => v + (255 - v) * t);
   return out;
 }
-const colorOf = t => t === "all" ? S.color : (S.groups[t] || S.color);
+// A target is "all", a group, a device id ("ram-1a2b3c4d") or one of its fan headers ("fans-1a2b3c4d:0").
+const groupOf = t => t.split("-")[0];
+const deviceOf = t => t.split(":")[0];
+function colorOf(t) {   // the same order as rgb.color_for: header, device, group, all
+  if (t === "all") return S.color;
+  const own = S.device_colors || {}, base = S.groups[groupOf(t)] || S.color;
+  return t === groupOf(t) ? base : own[t] || own[deviceOf(t)] || base;
+}
+function setLocalColor(t, h) {   // mirrors rgb.set_group_color: a wider choice clears the narrower ones
+  let own = Object.entries(S.device_colors || {});
+  if (t === "all") { S.color = h; S.groups = {}; own = []; }
+  else if (t === groupOf(t)) { S.groups[t] = h; own = own.filter(([k]) => !k.startsWith(t + "-")); }
+  else own = [...own.filter(([k]) => k !== t && !k.startsWith(t + ":")), [t, h]];
+  S.device_colors = Object.fromEntries(own);
+}
+const sameColors = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
+
+// The connected devices of the selected group, by brand. Rebuilt only when that list changes, so a colour drag or a
+// phone's poll doesn't move the focus or the scroll position.
+let devicesShown = "";
+const connected = () => (S && S.connected) || [];
+function targetName() {
+  if (target === "all") return "All devices";
+  if (target === groupOf(target)) return (TARGETS.find(t => t[0] === target) || [0, target])[1];
+  const d = connected().find(d => d.id === deviceOf(target));
+  if (!d) return "Device";
+  const part = d.parts.find(p => p.id === target);
+  return part ? part.name : d.label;
+}
+function renderDevices() {
+  const g = groupOf(target), list = target === "all" ? [] : connected().filter(d => d.group === g);
+  if (target !== g && !list.some(d => d.id === deviceOf(target))) target = g;   // that device is gone
+  const box = $("devices"), shown = JSON.stringify([g, list]);
+  box.hidden = !list.length;
+  if (shown !== devicesShown) {
+    devicesShown = shown;
+    const row = (id, name, sub, problem, part) =>
+      `<div class="devrow${part ? " part" : ""}"><button class="dev" data-t="${esc(id)}" aria-pressed="false"><span class="sw"></span>` +
+      `<span class="txt"><span>${esc(name)}</span><small class="${problem ? "problem" : ""}">${esc(problem ? "⚠ " + problem : sub)}</small></span></button>` +
+      (id === g ? "" : `<button class="ghost ident" data-i="${esc(id)}" aria-label="Blink ${esc(name)} to find it">Identify</button>`) + `</div>`;
+    const brands = [...new Set(list.map(d => d.brand))].sort();
+    box.innerHTML = list.length ? row(g, "All " + GROUP_LABELS[g], list.length === 1 ? "1 device" : list.length + " devices") +
+      brands.map(b => `<h3>${esc(b)}</h3>` + list.filter(d => d.brand === b)
+        .sort((x, y) => x.label.localeCompare(y.label, undefined, { numeric: true }))
+        .map(d => row(d.id, d.label, [d.detail, d.leds ? d.leds + " LEDs" : ""].filter(Boolean).join(" · "), d.problem) +
+                  d.parts.map(p => row(p.id, p.name, p.leds + " LEDs", "", true)).join("")).join("")).join("") : "";
+    box.querySelectorAll(".dev").forEach(b => b.onclick = () => { if (blocked(b)) return; target = b.dataset.t; render(); });
+    box.querySelectorAll(".ident").forEach(b => b.onclick = async () => {
+      if (blocked(b)) return;
+      replay(b, "pop");
+      const r = await api.identify(b.dataset.i);
+      toast(r && r.error ? r.error : "Blinking it now", { kind: r && r.error ? "bad" : "info", key: "identify", ms: 2200 });
+    });
+  }
+  box.querySelectorAll(".dev").forEach(b => {
+    b.setAttribute("aria-pressed", b.dataset.t === target);
+    b.querySelector(".sw").style.background = "#" + colorOf(b.dataset.t);
+  });
+}
 
 // ---------- rendering ----------
 function buildStatic() {
@@ -1067,7 +1144,7 @@ function buildStatic() {
 // ---------- presets ----------
 const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 function swatch(p) {
-  const other = Object.values(p.groups || {}).find(g => g !== p.color);
+  const other = [...Object.values(p.groups || {}), ...Object.values(p.devices || {})].find(g => g !== p.color);
   return other ? `<i class="split" style="--a:#${p.color};--b:#${other}"></i>` : `<i style="background:#${p.color}"></i>`;
 }
 const PEN = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
@@ -1081,7 +1158,7 @@ function renderPresets() {
     if ($("presets").classList.contains("editing")) return openSheet(+b.dataset.i, b);   // edit mode: a tap edits instead of applying
     if (blocked(b)) return;
     const p = presets[b.dataset.i];
-    S.color = p.color; S.groups = { ...(p.groups || {}) }; S.mode = "static"; target = "all";
+    S.color = p.color; S.groups = { ...(p.groups || {}) }; S.device_colors = { ...(p.devices || {}) }; S.mode = "static"; target = "all";
     render(); api.apply_preset(+b.dataset.i);
     replay(b, "pop"); toast(`Applied “${p.name}”`, { key: "apply", ms: 1800 });
   });
@@ -1100,7 +1177,7 @@ let editing = null, sheetFrom = null;
 const touch = matchMedia("(pointer: coarse)");
 function openSheet(i, from) {
   editing = i; sheetFrom = from || null;
-  const p = i === null ? null : presets[i], now = { color: S.color, groups: S.groups || {} };
+  const p = i === null ? null : presets[i], now = { color: S.color, groups: S.groups || {}, devices: S.device_colors || {} };
   $("psTitle").textContent = p ? "Edit preset" : "New preset";
   $("psName").value = p ? p.name : "";
   $("psKeepSw").innerHTML = p ? swatch(p) : "";
@@ -1149,7 +1226,8 @@ if (!touch.matches) ["presetHint", "profHint"].forEach(id => $(id).textContent =
 let profiles = [], coolerName = "";
 const PLUS = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
 const profileOn = p => !!S && S.mode !== "off" && p.color === S.color && (!FEATURES.cooler || p.cooler_name === coolerName) &&
-  TARGETS.slice(1).every(([t]) => ((p.groups || {})[t] || p.color) === ((S.groups || {})[t] || S.color));
+  TARGETS.slice(1).every(([t]) => ((p.groups || {})[t] || p.color) === ((S.groups || {})[t] || S.color)) &&
+  sameColors(p.devices, S.device_colors);
 function renderProfiles() {
   const ed = $("profiles").classList.contains("editing");
   $("profiles").innerHTML = profiles.map((p, i) =>
@@ -1171,7 +1249,7 @@ function markProfiles() {
   $("profiles").querySelectorAll(".ptile[data-i]").forEach(b => b.setAttribute("aria-current", profileOn(profiles[b.dataset.i] || {})));
 }
 async function applyProfile(p) {
-  S.color = p.color; S.groups = { ...(p.groups || {}) }; S.mode = "static"; target = "all";
+  S.color = p.color; S.groups = { ...(p.groups || {}) }; S.device_colors = { ...(p.devices || {}) }; S.mode = "static"; target = "all";
   if (p.brightness) S.brightness = p.brightness;
   render();
   try {
@@ -1188,7 +1266,7 @@ async function deleteProfile(i) {
 let profEditing = null, profFrom = null;
 function openProfile(i, from) {
   profEditing = i; profFrom = from || null;
-  const p = i === null ? null : profiles[i], now = { color: S.color, groups: S.groups || {} };
+  const p = i === null ? null : profiles[i], now = { color: S.color, groups: S.groups || {}, devices: S.device_colors || {} };
   const nowTxt = FEATURES.cooler ? "Cooler: " + (coolerName || "nothing set") : "";
   $("prTitle").textContent = p ? "Edit profile" : "New profile";
   $("prName").value = p ? p.name : "";
@@ -1315,7 +1393,7 @@ function blocked(el) {
 function applyLocks() {
   const off = isOff();
   const set = (el, on) => { if (!el) return; el.setAttribute("aria-disabled", on); if (el.matches(".preset,.ptile,#calOpen")) el.classList.toggle("locked", on); };
-  document.querySelectorAll("#targets .target, #r,#g,#b,#rn,#gn,#bn,#hex,#bright").forEach(el => set(el, off));
+  document.querySelectorAll("#targets .target, #devices button, #r,#g,#b,#rn,#gn,#bn,#hex,#bright").forEach(el => set(el, off));
   const editing = id => $(id).classList.contains("editing");
   document.querySelectorAll("#presets .preset[data-i]").forEach(el => set(el, off && !editing("presets")));
   document.querySelectorAll("#profiles .ptile[data-i]").forEach(el => set(el, off && !editing("profiles")));
@@ -1323,6 +1401,7 @@ function applyLocks() {
 }
 
 function render(skip) {
+  document.querySelector(".app").inert = false;
   const h = colorOf(target), c = hex2rgb(h);
   const root = document.documentElement.style;
   root.setProperty("--c", "#" + h);
@@ -1340,9 +1419,10 @@ function render(skip) {
   $("bright").value = S.brightness;
   $("bright").style.setProperty("--track", `linear-gradient(90deg,#000,#${h})`);
   $("brightOut").textContent = S.brightness + "%";
-  $("which").textContent = target === "all" ? "All devices" : TARGETS.find(t => t[0] === target)[1];
+  renderDevices();
+  $("which").textContent = targetName();
   $("targets").querySelectorAll(".target").forEach(b => {
-    b.setAttribute("aria-pressed", b.dataset.t === target);
+    b.setAttribute("aria-pressed", b.dataset.t === groupOf(target));
     b.querySelector(".sw").style.background = "#" + colorOf(b.dataset.t);
   });
   const on = S.mode !== "off";
@@ -1356,7 +1436,7 @@ function render(skip) {
 // ---------- edits ----------
 let sendTimer = null;
 function setColor(h, skip) {
-  if (target === "all") { S.color = h; S.groups = {}; } else { S.groups[target] = h; }
+  setLocalColor(target, h);
   S.mode = "static";
   render(skip);
   clearTimeout(sendTimer);
@@ -1620,7 +1700,7 @@ window.rgbCalClosed = () => closeCal(true);
 // ---------- diagnostics (desktop) ----------
 const evText = e => {
   const bits = [e.kind.replace(/_/g, " ")];
-  const label = e.name || e.file || e.method || e.path || (e.devices ? e.devices.length + " devices" : "");
+  const label = e.name || e.file || e.method || e.path || (e.devices ? (e.devices.length ?? e.devices) + " devices" : "");
   if (label) bits.push(label);
   if (!e.ok) bits.push("FAILED: " + (e.error || "no details"));
   else if (e.ms) bits.push((e.ms / 1000).toFixed(1) + "s");

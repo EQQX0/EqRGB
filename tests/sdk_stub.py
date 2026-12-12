@@ -121,6 +121,8 @@ class Stub(socketserver.BaseRequestHandler):
                     if ptype == 40:
                         if srv.take("slow_version"):
                             time.sleep(1.5)
+                        if srv.take("notice_on_connect"):  # the device list changed during the handshake
+                            self.reply(0, 100, b"")
                         self.reply(0, 40, struct.pack("I", V))
                     elif ptype == 0:
                         self.reply(0, 0, struct.pack("I", len(devs)))
@@ -175,7 +177,7 @@ class Server(socketserver.ThreadingTCPServer):
         self.devices = make_devices() if devices is None else devices
         self.log, self.packets, self.conns, self.fail = [], [], [], set()
         self.connects = 0
-        threading.Thread(target=self.serve_forever, daemon=True).start()
+        threading.Thread(target=self.serve_forever, args=(0.02,), daemon=True).start()  # fast stop()
 
     @property
     def port(self):

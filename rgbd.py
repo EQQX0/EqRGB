@@ -144,10 +144,11 @@ def _rescan():
 
 
 def _missing_known():
-    """Devices an earlier session saw (state.json) that the daemon has not found now."""
+    """Devices an earlier session saw (state.json) that the daemon has not found now, without those the app gave up on."""
     if _client is None:
         return []
-    return sorted(set(rgb.load_state().get("device_names", [])) - {d.name for d in _client.devices})
+    state = rgb.load_state()
+    return sorted(set(state.get("device_names", [])) - set(state.get("given_up", [])) - {d.name for d in _client.devices})
 
 
 def _boot_retries(pauses=BOOT_RETRY_PAUSES):

@@ -71,6 +71,13 @@ class Base(unittest.TestCase):
 
 
 class ConnectionTest(Base):
+    def test_a_device_list_notice_during_the_handshake_is_not_fatal(self):
+        srv = self.server()
+        srv.fail.add("notice_on_connect")
+        b = self.backend(port=srv.port, spawn=False)
+        self.assertEqual(len(b.devices()), len(srv.devices))
+        self.assertEqual(srv.connects, 2)  # connected again
+
     def test_reconnects_after_the_connection_drops(self):
         srv = self.server()
         b = self.backend(port=srv.port, spawn=False)
@@ -166,7 +173,7 @@ class StartTest(Base):
     def test_port_used_by_another_program(self):
         self.spawning()
         other = socketserver.TCPServer(("127.0.0.1", self.port), socketserver.BaseRequestHandler)
-        threading.Thread(target=other.serve_forever, daemon=True).start()
+        threading.Thread(target=other.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(other.server_close)
         self.addCleanup(other.shutdown)
         with self.assertRaises(RuntimeError) as e:
@@ -245,7 +252,7 @@ class RemoteBackendTest(unittest.TestCase):
                 self.rfile.readline()
 
         srv = socketserver.TCPServer(("127.0.0.1", 0), Closer)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         r = object.__new__(rc.RemoteBackend)

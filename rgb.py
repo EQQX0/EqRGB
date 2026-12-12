@@ -15,6 +15,7 @@ Usage:
   python rgb.py --diagnose      what was found and why devices or colors may be missing (changes nothing);
                                 also saved to logs\\diagnose-<time>.txt
 """
+import hashlib
 import itertools
 import json
 import os
@@ -35,7 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(applog.DATA_DIR, "state.json")  # written by the app (no admin), only read by the daemon
 CONFIG = os.path.join(HERE, "config.json")  # settings the elevated daemon acts on: only admins can change them
 ORIGINAL = os.path.join(HERE, "original.json")  # each device's lighting before EqRGB first changed it (daemon)
-GROUPS = ("ram", "fans", "keyboard", "mouse", "gpu", "audio", "other")  # what the UI can target (only those a PC has)
+GROUPS = ("fans", "ram", "keyboard", "mouse", "gpu", "audio", "other")  # what the UI can target (only those a PC has)
 
 
 def _is_int(v):
@@ -166,6 +167,61 @@ def group_of(dev):
     return "other"
 
 
+# ---- single devices: each stick, keyboard or mouse, and each fan header, can have a colour of its own ----
+_BRANDS = ("ASUS", "Corsair", "Logitech", "Razer", "SteelSeries", "MSI", "Gigabyte", "NZXT", "Lian Li", "Cooler Master",
+           "HyperX", "Thermaltake", "ASRock", "Glorious", "Roccat", "EVGA", "G.Skill", "Kingston", "Crucial",
+           "Redragon", "Sony")
+TARGET = re.compile(r"(%s)-[0-9a-f]{8}(:\d{1,2})?" % "|".join(GROUPS))  # a device id, or with ":n" one of its headers
+LAST_APPLY = {}  # device id -> {"ok", "note"}: what the latest apply() did with it, for the app and diagnostics
+
+
+def brand_of(dev):
+    vendor = (getattr(dev, "vendor", "") or "").strip()
+    for text in (dev.name, vendor):
+        for brand in _BRANDS:
+            if re.search(r"\b%s\b" % re.escape(brand), text, re.I):
+                return brand
+    return vendor or "Other"
+
+
+def _where(dev):
+    """Where the device is plugged in, short: the bus address that tells identical RAM sticks apart, or USB."""
+    loc = getattr(dev, "location", "") or ""
+    if "address" in loc:
+        return "address " + loc.split("address")[-1].strip()
+    return "USB" if loc.startswith("HID") else ""
+
+
+def describe(devices):
+    """One entry per device, in the order given: {id, name, label, brand, group, detail, location, leds, parts}.
+
+    The id comes from the name and where it is plugged in, so it is the same after a restart or a rescan. parts are the
+    fan headers of a board or hub with more than one, each with its own id."""
+    out, seen = [], {}
+    for dev in devices:
+        group = group_of(dev)
+        key = "%s\0%s" % (dev.name, getattr(dev, "location", ""))
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:  # the same name at the same place: number them as listed
+            key += "\0%d" % seen[key]
+        did = "%s-%s" % (group, hashlib.sha1(key.encode("utf-8")).hexdigest()[:8])
+        brand = brand_of(dev)
+        lit = [(i, z) for i, z in enumerate(getattr(dev, "zones", [])) if len(z.leds)]
+        parts = ([{"id": "%s:%d" % (did, i), "name": z.name, "leds": len(z.leds)} for i, z in lit]
+                 if group == "fans" and len(lit) > 1 else [])
+        label = dev.name[len(brand) + 1:] if dev.name.lower().startswith(brand.lower() + " ") else dev.name
+        out.append({"id": did, "name": dev.name, "label": label, "brand": brand, "group": group, "detail": _where(dev),
+                    "location": getattr(dev, "location", ""), "leds": getattr(dev, "led_count", 0), "parts": parts})
+    same = {}
+    for d in out:
+        same.setdefault((d["group"], d["label"]), []).append(d)
+    for twins in same.values():
+        if len(twins) > 1:
+            for n, d in enumerate(sorted(twins, key=lambda d: d["location"]), 1):
+                d["label"] = "%s %d" % (d["label"], n)
+    return out
+
+
 def lights_on_at_start(state):
     """Lights saved as off come back on when the program starts (config.json "start_lights_on": false keeps them off)."""
     if state.get("mode") == "off" and CFG.get("start_lights_on", True) is not False:
@@ -199,6 +255,12 @@ def load_state():
     for g in [g for g, h in groups.items() if not valid_hex(h)]:
         _log.warning("state.json has an invalid %s color %r; dropping it", g, groups[g])
         del groups[g]
+    own = state.get("device_colors")
+    if own is not None:
+        good = {k: h for k, h in own.items() if TARGET.fullmatch(k) and valid_hex(h)} if isinstance(own, dict) else {}
+        if good != own:
+            _log.warning("state.json has invalid device colors; dropping them: %r", own)
+            state["device_colors"] = good
     return state
 
 
@@ -225,8 +287,10 @@ def save_state(state):
         raise
 
 
-def color_for(state, group):
-    return state.get("groups", {}).get(group, state["color"])
+def color_for(state, group, device=None, part=None):
+    """The narrowest choice wins: header, then device, then group, then the colour for all."""
+    own = state.get("device_colors") or {}
+    return own.get(part) or own.get(device) or state.get("groups", {}).get(group, state["color"])
 
 
 def connect(wait=60):
@@ -539,48 +603,94 @@ def apply(client, state, log=print):
     if mode == "original":
         return restore(client, log, state)
     failed = 0
-    _log.info("apply: mode=%s color=%s groups=%s brightness=%s calibration=%s%s", mode, state.get("color"),
-              state.get("groups"), state.get("brightness"), state.get("calibration"),
+    _log.info("apply: mode=%s color=%s groups=%s devices=%s brightness=%s calibration=%s%s", mode, state.get("color"),
+              state.get("groups"), state.get("device_colors"), state.get("brightness"), state.get("calibration"),
               " TEST=%s" % state["test"] if state.get("test") else "")
-    for dev in client.devices:
+    for dev, info in zip(client.devices, describe(client.devices)):
         try:
-            want = dev_mode_name(dev, mode)
-            if want is None:  # only effect modes (a fan that only cycles colours): nothing to set, and nothing broke
-                _log.info("%s has no static, direct or custom mode; left as it is (modes: %s)", dev.name,
-                          ", ".join(m.name for m in dev.modes) or "none")
-                log("skip " + dev.name)
-                continue
-            if want == "custom":
-                # Corsair RAM sometimes comes up without Direct (OpenRGB misreads its protocol version);
-                # Custom is its per-LED static mode and is always there.
-                _log.warning("%s has no Direct mode; using Custom instead", dev.name)
-            dev.set_mode(want)
-            if mode == "off":
-                color = RGBColor(0, 0, 0)
-            else:
-                group = group_of(dev)
-                hexc = state.get("test") or color_for(state, group)  # "test" = calibration preview
-                gains = state.get("calibration", {}).get(group, (100, 100, 100))
-                color = to_color(hexc, state.get("brightness", 100), gains)
-            how = dev.set_color(color)
-            active = next((m for m in dev.modes if m.name.lower() == want), None)
-            _log.debug("ok   %s: mode %s (%s) <- #%02X%02X%02X as %s", dev.name, active.name if active else "?",
-                       active.color_kind if active else "?", color.red, color.green, color.blue,
-                       rgbcore_client.SET_RESULTS.get(how, "?"))
-            if how == 2 and mode != "off":
-                _log.info("%s: mode %s takes no colour, so the colour was not applied", dev.name, active.name if active else "?")
-            elif how == 3:
-                _log.warning("%s has no LEDs, so no colour was applied. An addressable header needs a size: see argb_leds "
-                             "in README.md", dev.name)
-            log("ok   " + dev.name)
+            note = _apply_one(dev, info, state, log)
+            LAST_APPLY[info["id"]] = {"ok": True, "note": note}
         except Exception as e:
             failed += 1
-            _log.warning("FAILED on %s: %s: %s", dev.name, type(e).__name__, e, exc_info=True)
+            error = "%s: %s" % (type(e).__name__, e)
+            _log.warning("FAILED on %s (%s): %s", dev.name, info["id"], error, exc_info=True)
             log("fail %s %s" % (dev.name, e))
+            if LAST_APPLY.get(info["id"]) != {"ok": False, "note": error}:  # once, not at every colour change
+                applog.event("device_apply", ok=False, name=dev.name, id=info["id"], error=error)
+            LAST_APPLY[info["id"]] = {"ok": False, "note": error}
     if failed:
         applog.event("lights_apply", ok=False, error="%d of %d devices failed" % (failed, len(client.devices)),
                      mode=mode, color=state.get("color"))
     return failed
+
+
+def _apply_one(dev, info, state, log=lambda msg: None):
+    """Send the state to one device. Returns "" or, when it could not do all of it, why; raises when it failed."""
+    mode = state["mode"]
+    want = dev_mode_name(dev, mode)
+    if want is None:  # only effect modes (a fan that only cycles colours): nothing to set, and nothing broke
+        _log.info("%s has no static, direct or custom mode; left as it is (modes: %s)", dev.name,
+                  ", ".join(m.name for m in dev.modes) or "none")
+        log("skip " + dev.name)
+        return "Only has effect modes, so its color can't be set"
+    note, hexes, group = "", [], info["group"]
+    if mode != "off":
+        headers = {p["id"] for p in info["parts"]}
+        for i in range(len(dev.zones)) if headers else [None]:
+            part = None if i is None else "%s:%d" % (info["id"], i)
+            hexes.append(state.get("test") or color_for(state, group, info["id"], part))  # "test" = calibration preview
+    lit = [h for h, z in zip(hexes, dev.zones) if len(z.leds)] if info["parts"] and hexes else hexes
+    split = len(set(lit)) > 1
+    if split:  # different colours on one device need a mode that takes a colour per LED
+        per_led = next((m.name.lower() for n in ("direct", "custom") for m in dev.modes if m.name.lower() == n), None)
+        if per_led is None:
+            split, note = False, "Can't color its headers separately"
+            _log.warning("%s has no per-LED mode; its headers all get the same color", dev.name)
+        else:
+            want = per_led
+    if want == "custom" and not split:
+        # Corsair RAM sometimes comes up without Direct (OpenRGB misreads its protocol version);
+        # Custom is its per-LED static mode and is always there.
+        _log.warning("%s has no Direct mode; using Custom instead", dev.name)
+    dev.set_mode(want)
+    gains = state.get("calibration", {}).get(group, (100, 100, 100))
+    scaled = lambda h: to_color(h, state.get("brightness", 100), gains)
+    if split:
+        colors = [scaled(h) for h, z in zip(hexes, dev.zones) for _ in z.leds]
+        how, color = dev.set_colors(colors), colors[0]
+    else:
+        color = RGBColor(0, 0, 0) if mode == "off" else scaled(lit[0] if lit else color_for(state, group, info["id"]))
+        how = dev.set_color(color)
+    active = next((m for m in dev.modes if m.name.lower() == want), None)
+    _log.debug("ok   %s (%s): mode %s (%s) <- %s as %s", dev.name, info["id"], active.name if active else "?",
+               active.color_kind if active else "?",
+               " ".join("#" + h for h in hexes) if split else "#%02X%02X%02X" % (color.red, color.green, color.blue),
+               rgbcore_client.SET_RESULTS.get(how, "?"))
+    if how == 2 and mode != "off":
+        _log.info("%s: mode %s takes no colour, so the colour was not applied", dev.name, active.name if active else "?")
+        note = "Its current mode takes no color"
+    elif how == 3:
+        _log.warning("%s has no LEDs, so no colour was applied. An addressable header needs a size: see argb_leds "
+                     "in README.md", dev.name)
+        note = "No LEDs to color"
+    log("ok   " + dev.name)
+    return note
+
+
+def identify(client, state, target, sleep=time.sleep):
+    """Blink one device (or one header) white, three times, to show which it is; then put its colour back."""
+    did = target.split(":")[0]
+    found = next(((d, i) for d, i in zip(client.devices, describe(client.devices)) if i["id"] == did), None)
+    if found is None:
+        raise LookupError("That device isn't connected")
+    dev, info = found
+    _log.info("identify: blinking %s (%s)", dev.name, target)
+    applog.event("identify", ok=True, name=dev.name, id=target)
+    blink = {"mode": "static", "color": "000000", "groups": {}, "brightness": 100}
+    for h in ("FFFFFF", "000000") * 3:
+        _apply_one(dev, info, dict(blink, device_colors={target: h}))
+        sleep(0.35)
+    _apply_one(dev, info, state)
 
 
 def dev_mode_name(dev, mode):
@@ -604,6 +714,11 @@ def clean_lighting(p):
         if not isinstance(groups, dict) or any(g not in GROUPS for g in groups):
             raise ValueError("bad groups: %r" % (groups,))
         out["groups"] = {g: to_hex(str(c)) for g, c in groups.items()}
+    if "devices" in p:
+        own = p["devices"] or {}
+        if not isinstance(own, dict) or any(not TARGET.fullmatch(str(k)) for k in own):
+            raise ValueError("bad devices: %r" % (own,))
+        out["devices"] = {k: to_hex(str(c)) for k, c in own.items()}
     if "brightness" in p:
         out["brightness"] = max(5, min(100, int(p["brightness"])))
     if "name" in p:
@@ -612,15 +727,23 @@ def clean_lighting(p):
 
 
 def set_group_color(state, target, color):
-    """Set `target` ("all" or one of GROUPS) to `color` (a name or hex) in state. Raises ValueError for anything else,
-    so a bad request from the phone or rgbctl never reaches state.json or the devices."""
-    if target != "all" and target not in GROUPS:
-        raise ValueError("unknown target %r (use all, %s)" % (target, ", ".join(GROUPS)))
+    """Set `target` ("all", one of GROUPS, or a device or header id) to `color` (a name or hex) in state. A wider choice
+    clears the narrower ones inside it. Raises ValueError for anything else, so a bad request from the phone or rgbctl
+    never reaches state.json or the devices."""
+    if target != "all" and target not in GROUPS and not (isinstance(target, str) and TARGET.fullmatch(target)):
+        raise ValueError("unknown target %r (use all, %s or a device id)" % (target, ", ".join(GROUPS)))
     h = to_hex(str(color))
+    own = dict(state.get("device_colors") or {})
     if target == "all":
-        state["color"], state["groups"] = h, {}
-    else:
+        state["color"], state["groups"], own = h, {}, {}
+    elif target in GROUPS:
         state.setdefault("groups", {})[target] = h
+        own = {k: c for k, c in own.items() if not k.startswith(target + "-")}
+    else:
+        own = {k: c for k, c in own.items() if not k.startswith(target + ":")}
+        own[target] = h
+    if own or "device_colors" in state:
+        state["device_colors"] = own
     state["mode"] = "static"
     return h
 

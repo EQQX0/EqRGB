@@ -71,6 +71,8 @@ class GroupTest(unittest.TestCase):
     def test_rgbctl_offers_the_same_groups(self):
         import rgbctl
         self.assertEqual(rgbctl.GROUPS, ("all",) + rgb.GROUPS)
+        for t in ("ram-0123abcd", "fans-0123abcd:11", "ram", "ram-xyz"):
+            self.assertEqual(bool(rgbctl.DEVICE.fullmatch(t)), bool(rgb.TARGET.fullmatch(t)), t)
 
 
 if __name__ == "__main__":

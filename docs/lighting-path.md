@@ -1,6 +1,6 @@
 # How a colour change and monitors-off travel, and where they can fail
 
-Use this with `python rgb.py --diagnose` and the logs to find which step broke. File and function names are as of branch openrgb-bundle.
+Use this with `python rgb.py --diagnose` and the logs to find which step broke.
 
 ## Colour change
 

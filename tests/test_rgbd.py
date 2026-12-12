@@ -89,6 +89,14 @@ class DaemonLogicTest(unittest.TestCase):
             rgbd._boot_retries((0, 0, 0))
         self.assertEqual(rescan.call_count, 3)
 
+    def test_boot_does_not_rescan_for_a_device_the_app_gave_up_on(self):
+        client = mock.Mock(devices=[])
+        with mock.patch.object(rgbd, "_client", client), \
+                mock.patch.object(rgb, "load_state", lambda: {"device_names": ["Old mouse"], "given_up": ["Old mouse"]}), \
+                mock.patch.object(rgbd, "_rescan") as rescan:
+            rgbd._boot_retries((0, 0, 0))
+        rescan.assert_not_called()
+
     def test_lights_saved_as_off_come_back_on_at_start(self):
         self.assertEqual(rgb.lights_on_at_start({"mode": "off"})["mode"], "static")
         self.assertEqual(rgb.lights_on_at_start({"mode": "original"})["mode"], "original")

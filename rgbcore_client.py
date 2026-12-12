@@ -117,6 +117,11 @@ class Device:
                 return
         raise ValueError("Mode %s not found on %s" % (name, self.name))
 
+    def set_colors(self, colors):
+        """One colour per LED, in zone order. Returns what set_color does."""
+        return self._client._b.set_colors(self._idx, [(c.red << 16) | (c.green << 8) | c.blue for c in colors],
+                                          key=self.key)
+
     def set_color(self, color):
         """The whole device in one colour. Returns what the backend did: a key of SET_RESULTS."""
         rgb = (color.red << 16) | (color.green << 8) | color.blue
@@ -420,6 +425,11 @@ class SdkBackend:
                 self._close(cli)
             except _sdk_errors() as e:
                 last = "%s: %s" % (type(e).__name__, e)
+            except AttributeError as e:
+                # a device-list notice during the handshake makes openrgb-python use self.comms before setting it
+                if "'comms'" not in str(e):
+                    raise
+                last = "the device list changed while connecting"
             if time.time() > deadline:
                 raise TimeoutError("OpenRGB did not open its SDK server on 127.0.0.1:%d (%s). Its log is in %s"
                                    % (self.port, last, self.log_dir))
@@ -436,7 +446,7 @@ class SdkBackend:
                 last, since = n, time.time()
             elif time.time() - since >= self.SETTLE:
                 return
-            time.sleep(1)
+            time.sleep(min(1, self.SETTLE))
 
     @staticmethod
     def _close(cli):

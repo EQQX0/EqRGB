@@ -12,8 +12,11 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 # The lighting daemon runs this folder's code as admin, so anything that can change the folder gets admin at next logon.
 # Outside Program Files that is every program running as you: refuse, before asking for admin, unless told otherwise.
-$inProgramFiles = [bool](@($env:ProgramFiles, $env:ProgramW6432) | Where-Object { $_ -and
-        $here.StartsWith($_.TrimEnd('') + '', [StringComparison]::OrdinalIgnoreCase) })
+function Test-InProgramFiles($path) {
+    [bool](@($env:ProgramFiles, $env:ProgramW6432) | Where-Object { $_ -and
+            $path.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) })
+}
+$inProgramFiles = Test-InProgramFiles $here
 if (-not $inProgramFiles -and -not $AllowUnprotected) {
     Write-Host ("This folder is not in Program Files, so any program running as you could change the code the lighting " +
                 "service runs as admin. Install with Setup (EqRGB-Setup.exe), or, if you accept that (for example " +
@@ -41,9 +44,7 @@ $user = "$env:USERDOMAIN\$env:USERNAME"   # the elevated shell is still this use
 # 0. Where things live. The lighting daemon runs this folder's code as admin, so only admins may change it: Setup puts
 # it in Program Files. Settings, the app's logs and tokens stay in the user's folder ($data), which the daemon only reads.
 $data = Join-Path $env:LOCALAPPDATA 'EqRGB'
-$protected = [bool](@($env:ProgramFiles, $env:ProgramW6432) | Where-Object { $_ -and
-        $here.StartsWith($_.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) })
-if ($protected) {
+if ($inProgramFiles) {
     # Owned by Administrators, with Program Files' own permissions (admins and SYSTEM change, users read and run)
     & icacls.exe $here /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
     & icacls.exe $here /reset /T /C /Q | Out-Null
