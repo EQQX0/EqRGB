@@ -33,6 +33,4 @@ def load():
     spec = importlib.util.spec_from_loader("rgb_app", loader)
     _mod = importlib.util.module_from_spec(spec)
     loader.exec_module(_mod)
-    # never read or drive this PC's Wallpaper Engine; tests that care set it up themselves
-    _mod.wallpaper = mock.MagicMock(**{"install_dir.return_value": None, "current.return_value": {}})
     return _mod

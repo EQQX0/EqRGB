@@ -448,17 +448,6 @@
   .calrow .reset:hover { color: var(--text); background: var(--surface-2); }
   .dialog .foot { display: flex; justify-content: flex-end; gap: 8px; }
 
-  /* ---------- wallpapers ---------- */
-  .wallscreens { align-self: flex-start; }
-  .wallscreens:empty { display: none; }
-  .wallgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; max-height: 52vh; overflow-y: auto; padding: 4px; }
-  .walltile { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px; border-radius: 12px; border: 2px solid transparent; background: var(--bg); text-align: left; }
-  .walltile img, .walltile .nopic { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
-  .walltile span { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .walltile small { color: var(--muted); font-size: 12px; text-transform: capitalize; }
-  .walltile:hover { background: var(--surface-2); }
-  .walltile[aria-pressed="true"] { border-color: var(--focus); }
-
   /* ---------- picture editor ---------- */
   .dialog.edit { width: min(780px, calc(100vw - 24px)); gap: 12px; }
   .edhead { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
@@ -636,7 +625,6 @@
     .remote header #rescan { order: 4; }
     .remote header #monitorsOff { order: 5; }
     .remote header #original { order: 6; }
-    .remote header #wallBtn { order: 7; }
     .remote header .switch, .remote header .ghost {
       flex: 1 1 calc(50% - 5px); justify-content: center; margin: 0 !important;
     }
@@ -695,10 +683,6 @@
         <button class="ghost" id="phoneBtn" style="margin-left:0" title="Control this from your phone">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
           Phone
-        </button>
-        <button class="ghost" id="wallBtn" style="margin-left:0" title="Change your Wallpaper Engine wallpaper" hidden>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
-          Wallpaper
         </button>
         <button class="ghost" id="settingsBtn" style="margin-left:0" title="Startup, closing and automatic rescan">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -957,16 +941,6 @@
   </div>
 </div>
 
-<div class="scrim" id="wall" role="dialog" aria-modal="true" aria-labelledby="wallTitle">
-  <div class="dialog" style="width:min(760px, calc(100vw - 40px))">
-    <h3 id="wallTitle">Wallpaper</h3>
-    <div class="seg wallscreens" role="group" aria-label="Screen to change" id="wallScreens"></div>
-    <div class="wallgrid" id="wallGrid"></div>
-    <p class="setmsg" id="wallMsg" role="status" aria-live="polite"></p>
-    <div class="foot"><button class="btn primary" id="wallDone" style="flex:none;padding:0 22px">Done</button></div>
-  </div>
-</div>
-
 <div class="scrim" id="phone" role="dialog" aria-modal="true" aria-labelledby="phoneTitle">
   <div class="dialog">
     <h3 id="phoneTitle">Control from your phone</h3>
@@ -1108,9 +1082,7 @@ function applyFeatures(f) {
   if (!TARGETS.some(t => t[0] === groupOf(target))) target = "all";
   $("targets").style.gridTemplateColumns = `repeat(${Math.min(TARGETS.length, 5)}, 1fr)`;  // more than 5 wrap
   $("coolerCard").hidden = !FEATURES.cooler;
-  const saved = [FEATURES.cooler && "cooler picture", FEATURES.wallpaper && "wallpaper"].filter(Boolean);
-  $("prNote").textContent = saved.length ? "Colors and " + saved.join(" and ") + " together" : "Saved colors you can switch between";
-  $("wallBtn").hidden = !FEATURES.wallpaper;
+  $("prNote").textContent = FEATURES.cooler ? "Colors and cooler picture together" : "Saved colors you can switch between";
   $("calOpen").hidden = CAL_DEVICES.length < 2;   // nothing to balance with a single device group
 }
 
@@ -2097,56 +2069,6 @@ $("phoneCopy").onclick = async () => {
   catch { $("phoneCopy").textContent = "Couldn't copy"; toast("Couldn't copy the link", { kind: "bad" }); }
   setTimeout(() => $("phoneCopy").textContent = "Copy link", 1600);
 };
-
-// ---------- wallpaper (Wallpaper Engine draws it; we list and switch) ----------
-let walls = null, wallScreen = -1;
-const wallShown = id => wallScreen < 0 ? Array.from({ length: walls.monitors }, (_, n) => walls.current[n]).every(c => c === id)
-  : walls.current[wallScreen] === id;
-function paintWalls() {
-  const many = walls.monitors > 1;
-  $("wallScreens").replaceChildren(...(many ? [-1, ...Array.from({ length: walls.monitors }, (_, n) => n)] : []).map(n => {
-    const b = document.createElement("button");
-    b.textContent = n < 0 ? "All screens" : "Screen " + (n + 1);
-    b.setAttribute("aria-pressed", n === wallScreen);
-    b.onclick = () => { wallScreen = n; paintWalls(); $("wallScreens").querySelector('[aria-pressed="true"]').focus(); };
-    return b;
-  }));
-  $("wallGrid").replaceChildren(...walls.items.map(w => {
-    const b = document.createElement("button"), pic = document.createElement(w.preview ? "img" : "div"),
-      name = document.createElement("span"), kind = document.createElement("small");
-    b.className = "walltile"; b.dataset.id = w.id; b.title = w.title;
-    b.setAttribute("aria-pressed", wallShown(w.id));
-    if (w.preview) { pic.src = w.preview; pic.alt = ""; pic.loading = "lazy"; } else pic.className = "nopic";
-    name.textContent = w.title; kind.textContent = w.type;
-    b.append(pic, name, kind);
-    b.onclick = () => pickWall(w);
-    return b;
-  }));
-  $("wallMsg").textContent = walls.items.length ? "" : "No wallpapers found. Subscribe to one in Wallpaper Engine first.";
-}
-async function pickWall(w) {
-  let r;
-  try { r = await api.set_wallpaper(w.id, wallScreen); }
-  catch (e) { r = { error: "Couldn't set the wallpaper" }; }
-  if (r && r.error) return toast(r.error, { kind: "bad" });
-  for (let n = 0; n < walls.monitors; n++) if (wallScreen < 0 || n === wallScreen) walls.current[n] = w.id;
-  // repaint the marks only, so the list keeps its scroll position and focus
-  $("wallGrid").querySelectorAll(".walltile").forEach(b => b.setAttribute("aria-pressed", wallShown(b.dataset.id)));
-  toast(w.title + " is on " + (wallScreen < 0 ? "your screens" : "screen " + (wallScreen + 1)), { kind: "ok", key: "wall" });
-}
-async function openWall() {
-  $("wall").classList.add("on");
-  $("wallDone").focus();
-  try { walls = await api.wallpaper_list(); }
-  catch (e) { $("wallMsg").textContent = "Couldn't read your wallpapers. Close this and try again."; return; }
-  if (wallScreen >= walls.monitors) wallScreen = -1;
-  paintWalls();
-}
-function closeWall() { $("wall").classList.remove("on"); $("wallBtn").focus(); }
-$("wallBtn").onclick = openWall;
-$("wallDone").onclick = closeWall;
-$("wall").addEventListener("keydown", e => { if (e.key === "Escape") closeWall(); });
-$("wall").addEventListener("click", e => { if (e.target === $("wall")) closeWall(); });
 
 // ---------- phone (remote) behavior ----------
 if (REMOTE) {

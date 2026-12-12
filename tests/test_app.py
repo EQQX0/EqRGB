@@ -254,53 +254,6 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(len(jobs), 1)  # lights are off, so the screen goes dark again
 
 
-class WallpaperTest(unittest.TestCase):
-    def setUp(self):
-        self.we = mock.MagicMock()
-        self.we.install_dir.return_value = "x"
-        self.we.current.return_value = {0: "aaaaaaaaaa", 1: "bbbbbbbbbb"}
-        self.we.wallpapers.return_value = [{"id": "aaaaaaaaaa", "title": "Waves", "type": "video", "preview": "C:/w.gif",
-                                            "project": "C:/secret/project.json"}]
-        for p in (mock.patch.object(m, "wallpaper", self.we), mock.patch.object(m, "monitor_count", return_value=2),
-                  mock.patch.object(m.rgb, "save_state"), mock.patch.object(m.cooler, "installed", return_value=False)):
-            p.start()
-            self.addCleanup(p.stop)
-        self.a = bare_app()
-        for name in ("commit", "js", "tint"):
-            setattr(self.a, name, mock.Mock())
-
-    def test_the_list_gives_the_page_no_paths(self):
-        got = self.a.wallpaper_list()
-        self.assertEqual(got["items"], [{"id": "aaaaaaaaaa", "title": "Waves", "type": "video",
-                                         "preview": "/wallpaper/aaaaaaaaaa"}])
-        self.assertEqual((got["monitors"], got["current"]), (2, {"0": "aaaaaaaaaa", "1": "bbbbbbbbbb"}))
-
-    def test_one_screen_or_all_of_them(self):
-        self.a.set_wallpaper("aaaaaaaaaa", 1)
-        self.we.apply.assert_called_with({1: "aaaaaaaaaa"})
-        self.a.set_wallpaper("aaaaaaaaaa", -1)
-        self.we.apply.assert_called_with({0: "aaaaaaaaaa", 1: "aaaaaaaaaa"})
-
-    def test_a_screen_that_is_not_there_is_refused(self):
-        self.assertIn("error", self.a.set_wallpaper("aaaaaaaaaa", 5))
-        self.we.apply.assert_not_called()
-
-    def test_a_profile_keeps_the_wallpapers_and_brings_them_back(self):
-        self.a.save_profile("Night")
-        p = self.a.profiles[0]
-        self.assertEqual(p["wallpapers"], {"0": "aaaaaaaaaa", "1": "bbbbbbbbbb"})
-        self.we.current.return_value = {0: "bbbbbbbbbb", 1: "bbbbbbbbbb"}
-        self.a.apply_profile(p["id"])
-        self.we.apply.assert_called_once_with({0: "aaaaaaaaaa"})  # screen 2 already shows it
-
-    def test_a_wallpaper_that_is_gone_is_reported_and_the_lights_still_change(self):
-        self.a.save_profile("Night")
-        self.we.current.return_value = {}
-        self.we.apply.side_effect = RuntimeError("That wallpaper isn't on this PC any more.")
-        self.assertIn("error", self.a.apply_profile(self.a.profiles[0]["id"]))
-        self.a.commit.assert_called_once()
-
-
 class CoolerPowerTest(unittest.TestCase):
     def setUp(self):
         self.jobs = []
