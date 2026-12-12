@@ -546,6 +546,19 @@ class DeviceListTest(unittest.TestCase):
         self.api.apply_preset(0)
         self.assertEqual(self.a.state["device_colors"], {"ram-0123abcd": "FF0000"})
 
+    def test_several_devices_take_one_color_in_one_go(self):
+        self.a.commit = mock.Mock()
+        self.api.set_color(["ram-0123abcd", "ram-4567cdef"], "red")
+        self.assertEqual(self.a.state["device_colors"], {"ram-0123abcd": "FF0000", "ram-4567cdef": "FF0000"})
+        self.assertEqual(self.a.commit.call_count, 1)
+
+    def test_one_bad_target_in_a_list_changes_nothing(self):
+        self.a.commit = mock.Mock()
+        for bad in (["ram-0123abcd", "junk"], []):
+            self.assertIn("error", self.api.set_color(bad, "red"), bad)
+        self.assertNotIn("device_colors", self.a.state)
+        self.assertEqual(self.a.commit.call_count, 0)
+
     def test_phones_and_scripts_may_identify(self):
         self.assertIn("identify", m.PHONE_METHODS)
         self.assertIn("identify", m.CONTROL_METHODS)
