@@ -77,9 +77,23 @@ Every device type OpenRGB reports has a group. The app only shows the groups you
 
 OpenRGB files some fan hubs, docks and mats as "accessory", "light" or "unknown". For those the name decides, by whole words: "Mouse Dock" goes to mouse, "Commander Core" or "Uni Fan" to fans. Add a device name to `group_overrides` in `config.json` to move it to another group.
 
+## Pages
+
+| Page | What is on it |
+|------|---------------|
+| Home | Profiles, presets, and the cooler's Screen and Details switches |
+| Lighting | A color for everything or for one group, brightness, presets and Calibrate |
+| Devices | A picture of each connected device. Open one to color it |
+| Cooler | The cooler screen's picture |
+| Settings | Windows color, startup and closing, phone access, diagnostics, Buy me a coffee |
+
+The header keeps the status, the Lighting switch, Rescan, Monitors off and, when there is one, Update.
+
 ## One device at a time
 
-Pick a group and press **Advanced**. The app lists what is connected, by brand: each RAM stick, keyboard and mouse, and each fan header on your board. Click one to give it its own color. Close **Advanced** and your picks go to the whole group again. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color for "All RAM" (or "All") replaces the ones you set on single devices inside it. Presets and profiles save them.
+Open **Devices**. The app shows a tile for each connected RAM stick, keyboard, mouse and board. Open a tile to give that device its own color; a board's page also has a button for each fan header. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color picked for a group or for All on the Lighting page replaces the ones you set on single devices inside it. Presets and profiles save them.
+
+A device that is not plugged in is not listed. If a device that was there goes missing, the app rescans a couple of times to bring it back, then leaves it be without a warning.
 
 The ids come from the device's name and where it is plugged in. Move a USB device to another port and it takes the group color until you set it again. Fan headers with different colors use the board's Direct mode, so the board shows its own stored lighting after a shutdown.
 
@@ -186,7 +200,7 @@ Razer devices that keep their own colors are usually being driven by Razer Synap
 
 Close iCUE and OpenRGB before using this app. Two programs talking to the RAM at once can push Corsair sticks into bootloader mode, where they ignore colors until iCUE's service resets them.
 
-The cooler screen feature needs a DeepCool LT-series cooler with the DeepCool app installed. The **Screen** switch sets the panel's brightness: 0 when you turn it off and 100 when you turn it on. Off also hides the time and temperature readouts, and on brings them back. Your picture stays in place and the panel stays powered. Choosing a new picture switches it back on.
+The cooler screen feature needs a DeepCool LT-series cooler with the DeepCool app installed. The **Screen** switch turns the picture off: the app plays a black clip and hides the readouts, and puts both back when you switch it on. The panel itself stays powered. Choosing a new picture switches it back on.
 
 ## Security notes
 

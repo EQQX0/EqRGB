@@ -665,8 +665,6 @@ class Api:
     def fix_it(self):
         return self._app.fix_it()
 
-    def forget_missing(self):
-        return self._app.forget_missing()
 
 
     # ----- diagnostics -----
@@ -1058,14 +1056,14 @@ class App:
         self.sync_screen()
 
     def sync_screen(self, after_job=False):
-        """Lights off blacks out the cooler screen; otherwise its picture comes back.
+        """Lights off, or the Screen switch off, blacks out the cooler screen; otherwise its picture comes back.
 
         after_job: called when a screen job ends. A job that failed isn't repeated that way (each try restarts
         DeepCool); the next lights change tries again.
         """
         if not cooler.installed():  # no DeepCool here: nothing to black out, and no log to fail on at every colour change
             return
-        want_dark = self.state["mode"] == "off"
+        want_dark = self.state["mode"] == "off" or bool(self.state.get("cooler_off"))
         if not after_job:
             self._screen_gave_up = None
         elif self._screen_gave_up == want_dark:
@@ -1376,8 +1374,8 @@ class App:
         return self.health
 
     def check_health(self):
-        """Look at the device list once. State is "ok"; "recovering" (a rescan is on its way); "lost" (devices that
-        were here are missing and the app has done what it can alone); or "down" (the lighting service is silent)."""
+        """Look at the device list once. State is "ok"; "recovering" (a rescan is on its way); or "down" (the lighting
+        service is silent). A device that stays away after those rescans is taken as unplugged: nothing is said."""
         client = self.client
         if client is None:
             if self.rescan_timer or self.rescan_check:
@@ -1407,7 +1405,7 @@ class App:
         if set(given_up) - set(missing):
             given_up = self._save_given_up(set(given_up) & set(missing))
         if not missing:
-            if self.health["state"] in ("lost", "recovering"):
+            if self.health["state"] == "recovering":
                 log.info("device health: all %d devices are back", len(names))
                 applog.event("devices_back", ok=True, devices=len(names), auto_fixes=self.auto_fixes)
             self.auto_fixes = 0
@@ -1437,7 +1435,7 @@ class App:
             self._set_health("recovering", devices=len(names), missing=missing, note="Looking for %s again" % who)
             self.rescan()
             return self.health
-        return self._set_health("lost", devices=len(names), missing=missing, note="%s not found" % who)
+        return self._set_health("ok", devices=len(names))
 
     def _save_given_up(self, names):
         """Remember which missing devices not to rescan for by ourselves again (the daemon reads this too)."""
@@ -1471,16 +1469,6 @@ class App:
         self.auto_fixes = 0
         applog.event("fix_it", ok=True, health=self.health["state"], missing=self.health["missing"])
         self.rescan()
-        return self.health_view()
-
-    def forget_missing(self):
-        """A device was unplugged for good: stop expecting it."""
-        if self.client is not None:
-            self.state["device_names"] = sorted({d.name for d in self.client.devices})
-            self.state["given_up"] = []
-            rgb.save_state(self.state)
-            applog.event("forget_missing", ok=True, devices=len(self.state["device_names"]))
-        self.check_health()
         return self.health_view()
 
     def wake_watch(self):
@@ -2007,8 +1995,8 @@ class App:
         self.run_screen(go, "Converting %s…" % shown, "Now on your cooler", kind="cooler_apply", meta=meta, src=path)
 
     def set_screen_on(self, on):
-        """The Screen switch. Off takes the panel's brightness to 0 and hides the readouts; on brings back 100 and them.
-        The picture and DeepCool's own screen power setting are left alone."""
+        """The Screen switch. Off plays the black clip and hides the readouts drawn over it; on brings back both.
+        DeepCool's own screen power setting is left alone."""
         if self.screen_busy:
             return {"error": "The cooler screen is busy, try again in a moment."}
         was_off = bool(self.state.get("cooler_off"))
@@ -2020,23 +2008,26 @@ class App:
         log.info("cooler screen -> %s", "on" if on else "off")
 
         def go():
+            dark = not on or self.state["mode"] == "off"
             try:
                 if on:
-                    self._light_screen()
-                    if self.state["mode"] != "off":  # an older version switched off with a black clip
-                        cooler.unblank()
-                        self._screen_dark = False
+                    self._screen_switched_on()
+                elif cooler.details():
+                    self.state["cooler_details_back"] = True
+                    cooler.details(False)
+                if dark:
+                    cooler.blank()
                 else:
-                    showing = cooler.details()
-                    cooler.brightness(0, details=False if showing else None)
-                    if showing:
-                        self.state["cooler_details_back"] = True
+                    cooler.unblank()
             except Exception:
+                self._screen_gave_up = dark
                 if was_off:
                     self.state["cooler_off"] = True
                 else:
                     self.state.pop("cooler_off", None)
                 raise
+            else:
+                self._screen_dark = dark
             finally:
                 rgb.save_state(self.state)
                 if self.tray:
@@ -2046,13 +2037,10 @@ class App:
         return {"ok": True}
 
     def _screen_switched_on(self):
-        """Forget the Screen switch being off, turning the panel and its readouts back on."""
-        if self.state.pop("cooler_off", None) or self.state.get("cooler_details_back"):
-            self._light_screen()
-
-    def _light_screen(self):
-        cooler.brightness(100, details=True if self.state.get("cooler_details_back") else None)
-        self.state.pop("cooler_details_back", None)
+        """Forget the Screen switch being off, and give back the readouts it hid."""
+        self.state.pop("cooler_off", None)
+        if self.state.pop("cooler_details_back", False):
+            cooler.details(True)
 
     def set_screen_details(self, on):
         """Show or hide the readouts (time, CPU, temperature) DeepCool draws over the cooler picture."""

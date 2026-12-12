@@ -257,9 +257,8 @@ class ScreenTest(unittest.TestCase):
 class CoolerPowerTest(unittest.TestCase):
     def setUp(self):
         self.jobs = []
-        self.shown, self.dark, self.level = [True], [False], [100]  # readouts; black clip; panel brightness
+        self.shown, self.dark = [True], [False]  # the readouts; the black clip
         for name, fn in (("installed", lambda: True), ("is_blank", lambda: self.dark[0]),
-                         ("brightness", self.set_panel),
                          ("details", lambda on=None: self.shown[0] if on is None else self.shown.__setitem__(0, on)),
                          ("blank", lambda: self.dark.__setitem__(0, True)),
                          ("unblank", lambda: self.dark.__setitem__(0, False))):
@@ -270,73 +269,46 @@ class CoolerPowerTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def set_panel(self, level, details=None):
-        self.level[0] = level
-        if details is not None:
-            self.shown[0] = details
-
     def app(self, **state):
         a = bare_app(**state)
         a.run_screen = lambda fn, *args, **kw: self.jobs.append(fn)
         return a
 
-    def switch(self, a, on):
-        a.set_screen_on(on)
+    def test_off_blacks_out_and_hides_the_readouts_then_on_brings_both_back(self):
+        a = self.app()
+        a.set_screen_on(False)
         self.jobs.pop()()
-
-    def test_off_sets_brightness_0_and_on_sets_100(self):
-        a = self.app()
-        self.switch(a, False)
-        self.assertEqual(self.level[0], 0)
-        self.switch(a, True)
-        self.assertEqual(self.level[0], 100)
+        self.assertEqual((self.dark[0], self.shown[0]), (True, False))
+        a.set_screen_on(True)
+        self.jobs.pop()()
+        self.assertEqual((self.dark[0], self.shown[0]), (False, True))
         self.assertNotIn("cooler_off", a.state)
-
-    def test_off_hides_the_readouts_and_on_brings_them_back(self):
-        a = self.app()
-        self.switch(a, False)
-        self.assertEqual((self.shown[0], self.dark[0]), (False, False))  # the picture itself is left in place
-        self.switch(a, True)
-        self.assertTrue(self.shown[0])
 
     def test_readouts_that_were_hidden_stay_hidden(self):
         self.shown[0] = False
         a = self.app()
         for on in (False, True):
-            self.switch(a, on)
+            a.set_screen_on(on)
+            self.jobs.pop()()
         self.assertFalse(self.shown[0])
 
-    def test_choosing_a_picture_brings_the_readouts_back_too(self):
-        a = self.app()
-        self.switch(a, False)
-        a.set_screen("pic.png", "pic")
-        with mock.patch.object(m.cooler, "set_screen"), \
-                mock.patch.object(m, "cooler_preview", return_value=("k", "", "")):
-            self.jobs.pop()()
-        self.assertEqual((self.level[0], self.shown[0]), (100, True))
-
-    def test_on_also_brings_back_what_an_older_version_hid(self):
-        self.dark[0], self.shown[0] = True, False
-        a = self.app(cooler_off=True, cooler_details_back=True)
-        self.switch(a, True)
-        self.assertEqual((self.level[0], self.dark[0], self.shown[0]), (100, False, True))
-
-    def test_the_lights_do_not_touch_a_screen_that_was_switched_off(self):
+    def test_the_lights_do_not_wake_a_screen_that_was_switched_off(self):
         a = self.app(cooler_off=True)
-        a._screen_dark = False
+        a._screen_dark = self.dark[0] = True
         a.sync_screen()
         self.assertEqual(self.jobs, [])
 
-    def test_turning_it_on_with_the_lights_off_leaves_the_picture_dark(self):
+    def test_turning_it_on_with_the_lights_off_leaves_it_dark(self):
         a = self.app(mode="off", cooler_off=True)
         self.dark[0] = True
-        self.switch(a, True)
-        self.assertEqual((self.level[0], self.dark[0]), (100, True))
+        a.set_screen_on(True)
+        self.jobs.pop()()
+        self.assertTrue(self.dark[0])
 
     def test_a_failed_switch_goes_back(self):
         a = self.app()
-        with mock.patch.object(m.cooler, "brightness", side_effect=OSError("locked")):
-            a.set_screen_on(False)
+        a.set_screen_on(False)
+        with mock.patch.object(m.cooler, "blank", side_effect=OSError("locked")):
             with self.assertRaises(OSError):
                 self.jobs.pop()()
         self.assertNotIn("cooler_off", a.state)
@@ -348,14 +320,14 @@ class CoolerPowerTest(unittest.TestCase):
         self.assertNotIn("cooler_off", a.state)
 
     def test_choosing_a_picture_switches_the_screen_back_on(self):
-        self.level[0] = 0
-        a = self.app(cooler_off=True)
+        a = self.app(cooler_off=True, cooler_details_back=True)
+        self.shown[0] = False
         a.set_screen("pic.png", "pic")
         with mock.patch.object(m.cooler, "set_screen"), \
                 mock.patch.object(m, "cooler_preview", return_value=("k", "", "")):
             self.jobs.pop()()
         self.assertNotIn("cooler_off", a.state)
-        self.assertEqual(self.level[0], 100)
+        self.assertTrue(self.shown[0])
 
 
 class WatchTest(unittest.TestCase):
@@ -604,7 +576,7 @@ class HealthTest(unittest.TestCase):
         for _ in range(m.HEALTH_AUTO_FIXES):
             a.check_health()
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES)
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES)
 
     def test_a_keyboard_that_shows_up_late_after_boot_keeps_being_tried(self):
@@ -618,7 +590,7 @@ class HealthTest(unittest.TestCase):
         a.check_health()
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
         a.auto_fixes, a.auto_fix_at = m.BOOT_AUTO_FIXES, 0
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
 
     def test_the_fix_it_button_starts_again(self):
@@ -637,13 +609,13 @@ class HealthTest(unittest.TestCase):
 
     def test_vendor_app_lighting_is_never_rescanned_over(self):
         a = health_app(["Keyboard", "Mouse"], ["Mouse"], mode="original")
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         a.rescan.assert_not_called()
 
     def test_icue_open_means_no_automatic_rescan(self):
         m.icue.running.return_value = True
         a = health_app(["Keyboard", "Mouse"], ["Mouse"])
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         a.rescan.assert_not_called()
 
     def test_a_new_device_is_remembered_not_reported(self):
@@ -668,12 +640,6 @@ class HealthTest(unittest.TestCase):
         a = health_app(["Keyboard"], [])
         a.client, a.rescan_check = None, True
         self.assertEqual(a.check_health()["state"], "recovering")
-
-    def test_forgetting_a_device_stops_the_alarm(self):
-        a = health_app(["Keyboard", "Mouse"], ["Mouse"])
-        a.auto_fixes = m.HEALTH_AUTO_FIXES
-        self.assertEqual(a.forget_missing()["state"], "ok")
-        self.assertEqual(a.state["device_names"], ["Mouse"])
 
     def test_the_device_list_is_only_prepared_again_when_it_changes(self):
         a = health_app(["Keyboard"], ["Keyboard"])
@@ -701,7 +667,7 @@ class HealthTest(unittest.TestCase):
     def test_a_given_up_device_is_not_rescanned_for_at_the_next_start(self):
         a = health_app(["Keyboard", "Mouse"], ["Mouse"], given_up=["Keyboard"])
         h = a.check_health()
-        self.assertEqual((h["state"], h["missing"]), ("lost", ["Keyboard"]))
+        self.assertEqual((h["state"], h["missing"], h["devices"]), ("ok", [], 1))  # no warning, just what is there
         a.rescan.assert_not_called()
 
     def test_a_given_up_device_that_comes_back_is_looked_after_again(self):
@@ -720,11 +686,6 @@ class HealthTest(unittest.TestCase):
         a.client.devices = [Dev("Mouse")]
         a.check_health()
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
-
-    def test_forgetting_a_device_also_drops_that_it_was_given_up_on(self):
-        a = health_app(["Keyboard", "Mouse"], ["Mouse"], given_up=["Keyboard"])
-        a.forget_missing()
-        self.assertEqual(a.state["given_up"], [])
 
     def test_a_phone_cannot_close_programs(self):
         self.assertNotIn("close_conflict", m.PHONE_METHODS | m.CONTROL_METHODS)
