@@ -77,6 +77,14 @@ Every device type OpenRGB reports has a group. The app only shows the groups you
 
 OpenRGB files some fan hubs, docks and mats as "accessory", "light" or "unknown". For those the name decides, by whole words: "Mouse Dock" goes to mouse, "Commander Core" or "Uni Fan" to fans. Add a device name to `group_overrides` in `config.json` to move it to another group.
 
+## One device at a time
+
+Pick a group and the app lists what is connected, by brand: each RAM stick, keyboard and mouse, and each fan header on your board. Click one to give it its own color. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color for "All RAM" (or "All") replaces the ones you set on single devices inside it. Presets and profiles save them.
+
+The ids come from the device's name and where it is plugged in. Move a USB device to another port and it takes the group color until you set it again. Fan headers with different colors use the board's Direct mode, so the board shows its own stored lighting after a shutdown.
+
+When a device can't take a color, its row says why. Diagnostics logs each device that appears, disappears or fails (`device_seen`, `device_gone`, `device_apply`), and the debug report lists each one with its id, location, color and last error.
+
 ## Your original lighting
 
 The first time EqRGB finds a device, before it changes anything, it saves that device's mode, colors, brightness and speed to `original.json` in the install folder. A device you plug in later is saved the first time it is found. A device saved once is never saved again, so the file keeps what you had before EqRGB.
@@ -108,7 +116,7 @@ From a script: `rgbctl exit all leave`, `rgbctl exit ram effect`, `rgbctl exit f
 | `idle_rescan` | `true` rescans when you return to an idle PC (for Logitech G HUB, which sleeps keyboard and mouse lights) |
 | `keep_colors` | `true` (default) sends your colors again when you return from idle and when a game goes full screen, so Logitech G HUB or a game profile can't leave the keyboard on its own colors |
 | `start_lights_on` | `true` (default) turns the lights on when the program starts, even if you switched them off last time. `false` keeps them as you left them |
-| `auto_reconnect` | `true` (default) rescans by itself, up to twice, when a device that was there goes missing (the keyboard after sleep). In the first five minutes after start-up it keeps trying, up to five times with growing pauses, because a keyboard can show up late after boot; the lighting service also rescans up to three times by itself if a device seen before is still missing after start. The **Fix it** button and tray item start the same rescan on demand. `false` leaves it to you |
+| `auto_reconnect` | `true` (default) rescans by itself, up to twice, when a device that was there goes missing (the keyboard after sleep). In the first five minutes after start-up it keeps trying, up to five times with growing pauses, because a keyboard can show up late after boot; the lighting service also rescans up to three times by itself if a device seen before is still missing after start. A device that still does not come back gets no more automatic rescans until it shows up again. The **Fix it** button and tray item start the same rescan on demand. `false` leaves it to you |
 | `icue_quit_on_close` | `true` makes iCUE's X button quit iCUE. Running iCUE together with this app can knock Corsair RAM into a state where it ignores colors |
 | `revive_ram` | `true` (default) lets Rescan fix Corsair RAM that ignores colours (a stick stuck in bootloader mode). If iCUE is installed and closed, Rescan opens it minimized for up to a minute so Corsair's service switches the stick back, then quits it. If that fails, the next rescans within 3 minutes skip it. `false` turns this off |
 | `check_updates` | `true` (default) checks GitHub for a new release when the app starts and every six hours. `false` stops the automatic checks; **Check for updates** in Diagnostics still works |
@@ -133,7 +141,10 @@ python rgb.py --diagnose         # what was found and why things may be missing;
 ```
 rgbctl status                      # mode, color, brightness, presets, profiles, features
 rgbctl color red                   # RRGGBB, #RRGGBB or a name
-rgbctl color FF3C00 --target ram   # all (default), ram, fans, keyboard, mouse, gpu, audio, other
+rgbctl color FF3C00 --target ram   # all (default), fans, ram, keyboard, mouse, gpu, audio, other
+rgbctl devices                     # connected devices and fan headers, with their ids
+rgbctl color blue --target ram-1a2b3c4d   # one device, with an id from "devices"
+rgbctl identify ram-1a2b3c4d       # blink it
 rgbctl brightness 60
 rgbctl off                         # lights off, monitors off
 rgbctl on

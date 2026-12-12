@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from unittest import mock
 
@@ -197,7 +198,7 @@ class DaemonTest(Through, Setup):
             self.addCleanup(p.stop)
         rgbd._ready.set()
         self.daemon = rgbd.Server(("127.0.0.1", 0), rgbd.Handler)
-        threading.Thread(target=self.daemon.serve_forever, daemon=True).start()
+        threading.Thread(target=self.daemon.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(self.daemon.server_close)
         self.addCleanup(self.daemon.shutdown)
         self.remote = rc.RemoteBackend(port=self.daemon.server_address[1], timeout=20)
@@ -392,6 +393,7 @@ class ReviveRamTest(unittest.TestCase):
                 mock.patch.object(rgb, "_icue_exe", lambda: os.path.join(tmp, "iCUE.exe")), \
                 mock.patch.object(rgb, "_corsair_log", lambda: (logs[-1], os.path.getsize(logs[-1]))), \
                 mock.patch.object(rgb.subprocess, "Popen", popen), mock.patch.object(rgb.time, "sleep", lambda s: None), \
+                mock.patch.object(rgb.subprocess, "STARTUPINFO", lambda: types.SimpleNamespace(dwFlags=0), create=True), \
                 mock.patch.object(rgb, "_quiet", lambda *cmd: ran.append(cmd) or mock.Mock(returncode=0, stdout="", stderr="")):
             return rgb.switch_ram_to_application(wait=wait), ran, icue, popen
 

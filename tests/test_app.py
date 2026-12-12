@@ -7,6 +7,7 @@ app_stub.py). Starts no window, touches no lights and no DeepCool.
 import importlib
 import json
 import os
+import queue
 import tempfile
 import threading
 import time
@@ -38,6 +39,7 @@ def bare_app(**state):
     a.wake_armed_at = 0
     a.client = None
     a.rescan = mock.Mock()
+    a.jobs = queue.Queue()
     return a
 
 
@@ -377,6 +379,16 @@ class KeepColorsTest(unittest.TestCase):
         self.resend(a, (1,)).assert_not_called()
 
 
+class DeepCoolRunningTest(unittest.TestCase):
+    def test_tasklist_is_asked_again_only_after_a_few_seconds(self):
+        answers = [mock.Mock(stdout="DeepCool.exe 123"), mock.Mock(stdout="INFO: No tasks")]
+        with mock.patch.object(m.subprocess, "run", side_effect=answers) as run, \
+                mock.patch.dict(m._deepcool, {"at": 0, "running": False}), \
+                mock.patch.object(m.time, "monotonic", side_effect=[100, 101, 100 + m.DEEPCOOL_CHECK_EVERY + 1]):
+            self.assertEqual([m.deepcool_running() for _ in range(3)], [True, True, False])
+        self.assertEqual(run.call_count, 2)
+
+
 class Dev:
     def __init__(self, name):
         self.name = name
@@ -391,6 +403,69 @@ def health_app(known, present, **state):
     a.auto_fix_at, a.started_at = 0, 0  # started long ago: outside the boot window
     a.rescan_timer, a.rescan_check = None, False
     return a
+
+
+class DeviceListTest(unittest.TestCase):
+    def setUp(self):
+        for target, name in ((m.rgb, "save_state"), (m.applog, "event")):
+            p = mock.patch.object(target, name)
+            setattr(self, name, p.start())
+            self.addCleanup(p.stop)
+        self.a = health_app([], ["Keyboard", "Mouse"], mode="static", color="0000FF", groups={})
+        self.a.js = mock.Mock()
+        self.api = m.Api(self.a)
+
+    def events(self, kind):
+        return [c.kwargs.get("name") for c in self.event.call_args_list if c.args[0] == kind]
+
+    def test_connected_devices_reach_the_page(self):
+        self.a.note_devices(self.a.client)
+        self.assertEqual([(d["name"], d["group"]) for d in self.a.public_state()["connected"]],
+                         [("Keyboard", "keyboard"), ("Mouse", "mouse")])
+        self.assertEqual(self.a.js.call_args.args[0], "rgbState")
+
+    def test_a_device_appearing_or_leaving_is_logged_by_name(self):
+        self.a.note_devices(self.a.client)
+        self.assertEqual(sorted(self.events("device_seen")), ["Keyboard", "Mouse"])
+        self.a.client.devices = [Dev("Mouse")]
+        self.a.note_devices(self.a.client)
+        self.assertEqual(self.events("device_gone"), ["Keyboard"])
+        self.a.note_devices(self.a.client)  # nothing changed: nothing more to say
+        self.assertEqual((len(self.events("device_seen")), len(self.events("device_gone"))), (2, 1))
+
+    def test_a_device_with_a_problem_says_so(self):
+        self.a.note_devices(self.a.client)
+        did = self.a.inventory[0]["id"]
+        with mock.patch.dict(m.rgb.LAST_APPLY, {did: {"ok": False, "note": "OSError: unplugged"}}, clear=True):
+            self.a.note_results()
+        self.assertEqual([d["problem"] for d in self.a.public_state()["connected"]], ["OSError: unplugged", ""])
+        self.assertIn("OSError: unplugged", self.a.device_report())
+        self.assertIn(did, self.a.device_report())
+
+    def test_identify_is_queued_for_the_lights_worker(self):
+        self.api.identify("ram-0123abcd")
+        self.assertEqual(self.a.identify_target, "ram-0123abcd")
+        self.assertEqual(self.a.jobs.get_nowait(), "apply")
+
+    def test_identify_is_refused_when_off_or_for_junk(self):
+        self.assertIn("error", self.api.identify("all"))
+        self.a.state["mode"] = "off"
+        self.assertIn("error", self.api.identify("ram-0123abcd"))
+        self.assertIsNone(self.a.identify_target)
+
+    def test_presets_keep_and_bring_back_device_colors(self):
+        self.a.presets, self.a.tray, self.a.commit = [], None, mock.Mock()
+        self.api.set_color("ram-0123abcd", "red")
+        preset = self.api.save_preset("Mine")[0]
+        self.assertEqual(preset["devices"], {"ram-0123abcd": "FF0000"})
+        self.api.set_color("all", "blue")
+        self.assertEqual(self.a.state["device_colors"], {})
+        self.api.apply_preset(0)
+        self.assertEqual(self.a.state["device_colors"], {"ram-0123abcd": "FF0000"})
+
+    def test_phones_and_scripts_may_identify(self):
+        self.assertIn("identify", m.PHONE_METHODS)
+        self.assertIn("identify", m.CONTROL_METHODS)
 
 
 class HealthTest(unittest.TestCase):
@@ -467,7 +542,7 @@ class HealthTest(unittest.TestCase):
 
     def test_a_silent_daemon_is_down(self):
         a = health_app(["Keyboard"], ["Keyboard"])
-        m.rgb.prepare.side_effect = OSError("pipe closed")
+        a.client.update.side_effect = OSError("pipe closed")
         self.assertEqual(a.check_health()["state"], "down")
         a.rescan.assert_not_called()
 
@@ -488,6 +563,57 @@ class HealthTest(unittest.TestCase):
         a.auto_fixes = m.HEALTH_AUTO_FIXES
         self.assertEqual(a.forget_missing()["state"], "ok")
         self.assertEqual(a.state["device_names"], ["Mouse"])
+
+    def test_the_device_list_is_only_prepared_again_when_it_changes(self):
+        a = health_app(["Keyboard"], ["Keyboard"])
+        a.check_health()
+        a.client.update.assert_called_once()
+        m.rgb.prepare.assert_not_called()
+        a.client.update.side_effect = lambda: setattr(a.client, "devices", [Dev("Keyboard"), Dev("Mouse")])
+        a.check_health()
+        m.rgb.prepare.assert_called_once_with(a.client)
+
+    def test_a_device_the_rescans_did_not_bring_back_is_given_up_on(self):
+        a = health_app(["Keyboard", "Mouse"], ["Mouse"])
+        for _ in range(m.HEALTH_AUTO_FIXES):
+            a.check_health()
+        self.assertEqual(a.state.get("given_up", []), [])  # the last try is still on its way
+        a.check_health()
+        self.assertEqual(a.state["given_up"], ["Keyboard"])
+
+    def test_a_pending_rescan_is_not_given_up_on(self):
+        a = health_app(["Keyboard", "Mouse"], ["Mouse"])
+        a.auto_fixes, a.rescan_timer = m.HEALTH_AUTO_FIXES, object()
+        a.check_health()
+        self.assertEqual(a.state.get("given_up", []), [])
+
+    def test_a_given_up_device_is_not_rescanned_for_at_the_next_start(self):
+        a = health_app(["Keyboard", "Mouse"], ["Mouse"], given_up=["Keyboard"])
+        h = a.check_health()
+        self.assertEqual((h["state"], h["missing"]), ("lost", ["Keyboard"]))
+        a.rescan.assert_not_called()
+
+    def test_a_given_up_device_that_comes_back_is_looked_after_again(self):
+        a = health_app(["Keyboard", "Mouse"], ["Keyboard", "Mouse"], given_up=["Keyboard"])
+        a.check_health()
+        self.assertEqual(a.state["given_up"], [])
+        a.client.devices = [Dev("Mouse")]
+        a.check_health()
+        a.rescan.assert_called_once()
+
+    def test_another_loss_is_still_rescanned_for_after_giving_up_on_one(self):
+        a = health_app(["Keyboard", "Mouse", "Pad"], ["Mouse", "Pad"])
+        for _ in range(m.HEALTH_AUTO_FIXES + 2):
+            a.check_health()
+        self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES)
+        a.client.devices = [Dev("Mouse")]
+        a.check_health()
+        self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
+
+    def test_forgetting_a_device_also_drops_that_it_was_given_up_on(self):
+        a = health_app(["Keyboard", "Mouse"], ["Mouse"], given_up=["Keyboard"])
+        a.forget_missing()
+        self.assertEqual(a.state["given_up"], [])
 
     def test_a_phone_cannot_close_programs(self):
         self.assertNotIn("close_conflict", m.PHONE_METHODS | m.CONTROL_METHODS)
@@ -581,7 +707,7 @@ class ControlTest(unittest.TestCase):
         a.control_token = "c" * 32
         srv = ThreadingHTTPServer(("127.0.0.1", 0), m.ControlHandler)
         self.addCleanup(srv.server_close)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(srv.shutdown)
         port = srv.server_address[1]
         a.public_state = mock.Mock(side_effect=RuntimeError("boom"))

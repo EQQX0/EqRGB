@@ -113,11 +113,11 @@ STAGED = os.path.join(CACHE, "staged")  # previews of pictures waiting in the ed
 PHONE_PORT = 47822
 CONTROL_PORT = 47824  # rgbctl (the command line, for scripts and AI agents): 127.0.0.1 only, bearer token from control.token
 CONTROL_TOKEN = os.path.join(applog.DATA_DIR, "control.token")
-CONTROL_METHODS = {"init", "set_color", "set_brightness", "set_mode", "apply_preset", "apply_profile", "monitors_off",
+CONTROL_METHODS = {"init", "identify", "set_color", "set_brightness", "set_mode", "apply_preset", "apply_profile", "monitors_off",
                    "rescan", "set_sync_accent", "set_exit"}
 FW_RULE = "EqRGB Phone"
 # What a phone may call. Deliberately excludes desktop-only things (file dialog, calibration test mode).
-PHONE_METHODS = {"init", "set_color", "set_brightness", "set_mode", "set_exit", "apply_preset", "save_preset",
+PHONE_METHODS = {"init", "identify", "set_color", "set_brightness", "set_mode", "set_exit", "apply_preset", "save_preset",
                  "update_preset", "delete_preset", "restore_preset", "restore_screen", "rescan", "set_sync_accent",
                  "monitors_off", "save_profile", "update_profile", "delete_profile", "restore_profile",
                  "apply_profile", "calibrate", "set_calibration", "reset_calibration", "apply_screen", "discard_staged", "log_client",
@@ -174,10 +174,17 @@ DEFAULT_PRESETS = [
 _preview_lock = threading.Lock()  # the watcher, the window's poll and every phone's poll can all land here at once
 
 
+DEEPCOOL_CHECK_EVERY = 10  # seconds: the window and every phone ask every few seconds, and tasklist takes 75 ms
+_deepcool = {"at": 0, "running": False}
+
+
 def deepcool_running():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DeepCool.exe", "/NH"], capture_output=True,
-                         text=True, creationflags=NO_WINDOW).stdout
-    return "DeepCool.exe" in out
+    now = time.monotonic()
+    if not _deepcool["at"] or now - _deepcool["at"] >= DEEPCOOL_CHECK_EVERY:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq DeepCool.exe", "/NH"], capture_output=True,
+                             text=True, creationflags=NO_WINDOW).stdout
+        _deepcool.update(at=now, running="DeepCool.exe" in out)
+    return _deepcool["running"]
 
 
 def cooler_preview():
@@ -588,6 +595,16 @@ class Api:
             return {"error": str(e)}
         self._app.commit()
 
+    def identify(self, target):
+        """Blink one device or fan header, to show which it is."""
+        a = self._app
+        if a.state.get("mode") != "static":
+            return {"error": "Turn the lights on to identify a device."}
+        if not (isinstance(target, str) and rgb.TARGET.fullmatch(target)):
+            return {"error": "unknown device %r" % (target,)}
+        a.identify_target = target
+        a.jobs.put("apply")
+
     def set_brightness(self, v):
         self._app.state["brightness"] = max(5, min(100, int(v)))
         self._app.commit()
@@ -688,7 +705,7 @@ class Api:
         except Exception as e:
             log.warning("debug report without the daemon's diagnosis: %s: %s", type(e).__name__, e)
             diagnosis = diag.text(diag.collect_local("%s: %s" % (type(e).__name__, e)))
-        path = applog.build_report(diagnosis)
+        path = applog.build_report(diagnosis + "\n\n" + self._app.device_report())
         subprocess.Popen(["explorer", "/select,", path])
         applog.event("debug_report", ok=True, path=path)
         return {"path": path}
@@ -833,6 +850,8 @@ class Api:
         p = {"name": str(name).strip()[:24] or "Preset", "color": s["color"]}
         if groups:
             p["groups"] = groups
+        if s.get("device_colors"):
+            p["devices"] = dict(s["device_colors"])
         return p
 
     def save_preset(self, name):
@@ -928,6 +947,10 @@ Api = _logged_api(Api)
 
 
 class App:
+    inventory = ()  # rgb.describe() of the connected devices, for the pages (see note_devices)
+    problems = {}  # device id -> why its latest colour did not fully reach it (see note_results)
+    identify_target = None  # the device to blink after the next apply (see Api.identify)
+
     def __init__(self):
         self.state = rgb.lights_on_at_start(rgb.load_state())
         if self.state["mode"] not in ("static", "off", "original"):
@@ -1107,6 +1130,7 @@ class App:
             return {"error": "This preset has an invalid color: %s" % e}
         self.state["color"] = p["color"]
         self.state["groups"] = dict(p.get("groups", {}))
+        self.state["device_colors"] = dict(p.get("devices", {}))
         self.state["mode"] = "static"
         self.commit()
         self.js("rgbState", self.public_state())
@@ -1219,6 +1243,13 @@ class App:
                 if self.test_color:
                     st.update(test=self.test_color, mode="static")
                 failed = rgb.apply(client, st, log=self._rgb_log)
+                target, self.identify_target = self.identify_target, None
+                if target and not failed:
+                    try:
+                        rgb.identify(client, st, target)
+                    except LookupError as e:
+                        self.js("rgbToast", str(e), "bad")
+                self.note_results()
                 told = rgb.handback_message() if st.get("mode") == "original" else ""
                 if told and told != self.handback_told:  # once per visit to Original, not on every rescan
                     self.hand_back(rgb.handback_apps(), told)
@@ -1233,6 +1264,7 @@ class App:
                     self.set_status("%d devices" % len(client.devices), "ok")
                     again = rgb.apply(client, st, log=self._rgb_log)
                     applog.event("lights_retry", ok=not again, failed_after_retry=again)
+                    self.note_results()
             except Exception as e:
                 log.exception("lights worker failed (job=%s)", job)
                 applog.event("lights_worker", ok=False, job=job, error="%s: %s" % (type(e).__name__, e))
@@ -1352,7 +1384,11 @@ class App:
         if self.rescan_check:  # the first connection after a rescan: after_rescan is still looking at it
             return self._set_health("recovering", note="Looking for your devices again")
         try:
-            rgb.prepare(client)  # asks the daemon for the device list again
+            before = sorted(d.name for d in client.devices)
+            client.update()  # asks the daemon for the device list again
+            if sorted(d.name for d in client.devices) != before:
+                rgb.prepare(client)  # size the headers of what appeared, and log the new list
+                self.note_devices(client)
         except Exception as e:
             log.warning("device health: the lighting service did not answer (%s: %s)", type(e).__name__, e)
             return self._set_health("down", note="The lighting service isn't answering")
@@ -1363,6 +1399,10 @@ class App:
             self.state["device_names"] = sorted(known)
             rgb.save_state(self.state)
         missing = sorted(known - set(names))
+        # devices rescanning did not bring back, here or in an earlier session, until they show up again
+        given_up = self.state.get("given_up", [])
+        if set(given_up) - set(missing):
+            given_up = self._save_given_up(set(given_up) & set(missing))
         if not missing:
             if self.health["state"] in ("lost", "recovering"):
                 log.info("device health: all %d devices are back", len(names))
@@ -1372,11 +1412,18 @@ class App:
         who = ", ".join(missing)
         now = time.time()
         booting = now - self.started_at < BOOT_WINDOW
-        if booting and self.auto_fixes >= HEALTH_AUTO_FIXES:  # the extra boot-time tries back off
-            allowed = (self.auto_fixes < BOOT_AUTO_FIXES
-                       and now - self.auto_fix_at >= HEALTH_EVERY * 2 ** (self.auto_fixes - 1))
+        limit = BOOT_AUTO_FIXES if booting else HEALTH_AUTO_FIXES
+        if set(missing) <= set(given_up):
+            self.auto_fixes = 0  # nothing to try for; a later loss gets all its tries
+            allowed = False
+        elif self.auto_fixes >= limit:
+            allowed = False
+            if not self.rescan_timer:  # the last try has run and they are still gone
+                self._save_given_up(missing)
+        elif booting and self.auto_fixes >= HEALTH_AUTO_FIXES:  # the extra boot-time tries back off
+            allowed = now - self.auto_fix_at >= HEALTH_EVERY * 2 ** (self.auto_fixes - 1)
         else:
-            allowed = self.auto_fixes < HEALTH_AUTO_FIXES
+            allowed = True
         if (AUTO_RECONNECT and allowed and self.state.get("mode") != "original"
                 and not icue.running()):
             self.auto_fixes += 1
@@ -1388,6 +1435,14 @@ class App:
             self.rescan()
             return self.health
         return self._set_health("lost", devices=len(names), missing=missing, note="%s not found" % who)
+
+    def _save_given_up(self, names):
+        """Remember which missing devices not to rescan for by ourselves again (the daemon reads this too)."""
+        names = sorted(names)
+        if names != self.state.get("given_up", []):
+            self.state["given_up"] = names
+            rgb.save_state(self.state)
+        return names
 
     def check_conflicts(self):
         """Other programs that drive the same lights. Our own bundled OpenRGB is not one of them."""
@@ -1419,6 +1474,7 @@ class App:
         """A device was unplugged for good: stop expecting it."""
         if self.client is not None:
             self.state["device_names"] = sorted({d.name for d in self.client.devices})
+            self.state["given_up"] = []
             rgb.save_state(self.state)
             applog.event("forget_missing", ok=True, devices=len(self.state["device_names"]))
         self.check_health()
@@ -1522,8 +1578,37 @@ class App:
         pass
 
     # ----- what this PC has -----
+    def note_results(self):
+        """Tell the pages which devices the latest apply() could not colour, and why."""
+        problems = {did: r["note"] for did, r in rgb.LAST_APPLY.items() if r["note"]}
+        if problems != self.problems:
+            self.problems = problems
+            self.js("rgbState", self.public_state())
+
+    def device_report(self):
+        """The connected devices as text, for the debug report: what each is, its colour and what went wrong."""
+        lines = ["Devices in EqRGB (%d)" % len(self.inventory)]
+        for d in self.inventory:
+            for part in [None] + d["parts"]:
+                pid = part["id"] if part else None
+                lines.append("  %s | %s | %s | %s | #%s | %s" % (
+                    pid or d["id"], d["group"], d["name"] + (" / " + part["name"] if part else ""), d["location"],
+                    rgb.color_for(self.state, d["group"], d["id"], pid),
+                    "" if part else self.problems.get(d["id"]) or "ok"))
+        return "\n".join(lines)
+
     def note_devices(self, client):
-        """Remember which of the four UI groups have a device, so the UI only offers those (kept for the next start)."""
+        """Note what is connected (each arrival and departure is logged), and which UI groups have a device, so the
+        UI only offers those (kept for the next start)."""
+        inventory = rgb.describe(client.devices)
+        old, new = ({d["id"]: d["name"] for d in i} for i in (self.inventory, inventory))
+        for did in new.keys() - old.keys():
+            applog.event("device_seen", ok=True, name=new[did], id=did)
+        for did in old.keys() - new.keys():
+            applog.event("device_gone", ok=False, name=old[did], id=did, error="no longer listed")
+        if inventory != list(self.inventory):
+            self.inventory = inventory
+            self.js("rgbState", self.public_state())
         found = {rgb.group_of(d) for d in client.devices}
         groups = [g for g in rgb.GROUPS if g in found]
         if groups and groups != self.state.get("device_groups"):
@@ -1661,7 +1746,9 @@ class App:
 
     def public_state(self):
         """State as sent to any UI: never includes the phone sign-in token."""
-        return {k: v for k, v in self.state.items() if k not in ("phone_token", "profiles")}
+        out = {k: v for k, v in self.state.items() if k not in ("phone_token", "profiles")}
+        out["connected"] = [dict(d, problem=self.problems.get(d["id"], "")) for d in self.inventory]
+        return out
 
     # ----- profiles: the lighting and the cooler picture, saved together -----
     def profiles_public(self):
@@ -1686,6 +1773,7 @@ class App:
             s = self.state
             return {"id": pid, "name": str(name).strip()[:24] or "Profile", "color": s["color"],
                     "groups": {g: c for g, c in s.get("groups", {}).items() if c != s["color"]},
+                    "devices": dict(s.get("device_colors") or {}),
                     "brightness": s.get("brightness", 100), "cooler_name": ""}
         if self.screen_busy:
             raise RuntimeError("The cooler screen is busy, try again in a moment.")
@@ -1704,7 +1792,7 @@ class App:
         pic = s.get("cooler_name") if s.get("cooler_key") == key else default_name(cooler.active_media())
         groups = {g: c for g, c in s.get("groups", {}).items() if c != s["color"]}
         return {"id": pid, "name": str(name).strip()[:24] or "Profile", "color": s["color"], "groups": groups,
-                "brightness": s.get("brightness", 100), "cooler_name": pic or ""}
+                "devices": dict(s.get("device_colors") or {}), "brightness": s.get("brightness", 100), "cooler_name": pic or ""}
 
     def save_profile(self, name):
         try:
@@ -1743,7 +1831,7 @@ class App:
 
     def restore_profile(self, i, p):
         if isinstance(p, dict) and re.fullmatch(r"[0-9a-f]{10}", str(p.get("id", ""))) and not self._find_profile(p["id"]):
-            keep = {k: p[k] for k in ("id", "name", "color", "groups", "brightness", "cooler_name") if k in p}
+            keep = {k: p[k] for k in ("id", "name", "color", "groups", "devices", "brightness", "cooler_name") if k in p}
             try:
                 keep = rgb.clean_lighting(keep)
             except (ValueError, TypeError) as e:
@@ -1777,6 +1865,7 @@ class App:
         mp4 = os.path.join(PROFILES, pid + ".mp4")
         s = self.state
         s["color"], s["groups"], s["mode"] = p["color"], dict(p.get("groups", {})), "static"
+        s["device_colors"] = dict(p.get("devices", {}))
         s["brightness"] = max(5, min(100, int(p.get("brightness", s.get("brightness", 100)))))
         err = None
         if not cooler.installed():

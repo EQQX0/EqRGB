@@ -1,10 +1,8 @@
 # Copyright (C) 2026 EQQX2. SPDX-License-Identifier: GPL-3.0-or-later
 """Input and port checks on rgb_app.pyw found in review."""
-import socket
 import unittest
 from unittest import mock
 
-import rgb
 from test_app import bare_app, m
 
 

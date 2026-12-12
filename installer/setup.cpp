@@ -254,11 +254,12 @@ exit $LASTEXITCODE
 
 static std::wstring widen(const char *s) { return std::wstring(s, s + strlen(s)); }
 
-// A PowerShell string literal: single quotes, with any single quote doubled
+// A PowerShell string literal: single quotes, with any single quote doubled. PowerShell counts the curly ones
+// (U+2018 to U+201B) as single quotes too, and a user name can hold them.
 static std::wstring ps_quote(const std::wstring &s)
 {
     std::wstring out = L"'";
-    for (wchar_t c : s) { out += c; if (c == L'\'') out += L'\''; }
+    for (wchar_t c : s) { out += c; if (c == L'\'' || (c >= 0x2018 && c <= 0x201B)) out += c; }
     return out + L"'";
 }
 
