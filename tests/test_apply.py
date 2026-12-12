@@ -370,7 +370,7 @@ class ReviveRamTest(unittest.TestCase):
              "DRAM enumeration finished. Restored timeouts to normal\n"
              "Switched dram module [0:2] to mode: Application\n")
 
-    def run_revive(self, icue_running=False, log_text=STUCK, wait=5, exited=None):
+    def run_revive(self, icue_running=False, log_text=STUCK, wait=5, exited=None, sleep=lambda s: None):
         """switch_ram_to_application() with sc, iCUE and the Corsair log replaced. Starting iCUE makes the service
         write log_text to a new log, as it does once iCUE connects. Returns (result, sc commands, fake icue, Popen)."""
         tmp = tempfile.mkdtemp()
@@ -392,7 +392,7 @@ class ReviveRamTest(unittest.TestCase):
                 mock.patch.object(rgb, "service_state", lambda name: "STOPPED"), \
                 mock.patch.object(rgb, "_icue_exe", lambda: os.path.join(tmp, "iCUE.exe")), \
                 mock.patch.object(rgb, "_corsair_log", lambda: (logs[-1], os.path.getsize(logs[-1]))), \
-                mock.patch.object(rgb.subprocess, "Popen", popen), mock.patch.object(rgb.time, "sleep", lambda s: None), \
+                mock.patch.object(rgb.subprocess, "Popen", popen), mock.patch.object(rgb.time, "sleep", sleep), \
                 mock.patch.object(rgb.subprocess, "STARTUPINFO", lambda: types.SimpleNamespace(dwFlags=0), create=True), \
                 mock.patch.object(rgb, "_quiet", lambda *cmd: ran.append(cmd) or mock.Mock(returncode=0, stdout="", stderr="")):
             return rgb.switch_ram_to_application(wait=wait), ran, icue, popen
@@ -439,6 +439,13 @@ class ReviveRamTest(unittest.TestCase):
         icue.quit_icue.assert_called_once()
         self.assertFalse(event.call_args.kwargs["ok"])
         self.assertIn("didn't connect", event.call_args.kwargs["error"])
+
+    def test_a_wait_that_runs_out_between_two_looks_still_says_why(self):
+        clock = [1000.0]  # a clock that moves only while sleeping: the wait then ends exactly on the limit
+        with mock.patch.object(rgb.applog, "event") as event, mock.patch.object(rgb.time, "time", lambda: clock[0]):
+            self.run_revive(log_text="Service started\n", wait=1,
+                            sleep=lambda s: clock.__setitem__(0, clock[0] + s))
+        self.assertIn("didn't connect", event.call_args.kwargs.get("error", ""))
 
     def test_no_enumeration_is_not_a_success(self):
         with mock.patch.object(rgb.applog, "event") as event:

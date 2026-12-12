@@ -901,6 +901,9 @@ def switch_ram_to_application(wait=60):
                     gave_up = "iCUE didn't connect to the service within %ds" % min(30, wait)
                 if gave_up:
                     break
+        else:
+            if not connected:  # the wait ran out between two looks, before either reason above was written down
+                gave_up = "iCUE didn't connect to the service within %ds" % min(30, wait)
     except OSError as e:
         gave_up = "couldn't start iCUE: %s" % e
     finally:
