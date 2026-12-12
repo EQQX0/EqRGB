@@ -83,7 +83,7 @@ OpenRGB files some fan hubs, docks and mats as "accessory", "light" or "unknown"
 |------|---------------|
 | Home | Profiles, presets, and the cooler's Screen and Details switches |
 | Lighting | A color for everything or for one group, brightness, presets and Calibrate |
-| Devices | Each connected device and fan header. Pick one to color it |
+| Devices | A picture of each connected device. Open one to color it |
 | Cooler | The cooler screen's picture |
 | Settings | Windows color, startup and closing, phone access, diagnostics, Buy me a coffee |
 
@@ -91,7 +91,7 @@ The header keeps the status, the Lighting switch, Rescan, Monitors off and, when
 
 ## One device at a time
 
-Open **Devices**. The app lists what is connected by group and brand: each RAM stick, keyboard and mouse, and each fan header on your board. Click one to give it its own color. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color picked for a group or for All on the Lighting page replaces the ones you set on single devices inside it. Presets and profiles save them.
+Open **Devices**. The app shows a tile for each connected RAM stick, keyboard, mouse and board. Open a tile to give that device its own color; a board's page also has a button for each fan header. **Identify** blinks it white three times, which tells you which of four identical sticks is which. A color picked for a group or for All on the Lighting page replaces the ones you set on single devices inside it. Presets and profiles save them.
 
 A device that is not plugged in is not listed. If a device that was there goes missing, the app rescans a couple of times to bring it back, then leaves it be without a warning.
 
