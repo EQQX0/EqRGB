@@ -30,13 +30,12 @@ Copy-Item "$site\pywin32_system32\*.dll" "$stage\python" -Force   # pywintypes/p
 
 # 2. App and OpenRGB
 $files = '*.py','*.pyw',
-         'rgb.ico','config.example.json','requirements.txt','install.ps1','uninstall.ps1','fetch-openrgb.ps1','LICENSE','NOTICE','THIRD_PARTY_LICENSES.md','README.md'
+         'rgb.ico','config.example.json','requirements.txt','install.ps1','uninstall.ps1','fetch-openrgb.ps1','Install.cmd','LICENSE','NOTICE','THIRD_PARTY_LICENSES.md','README.md'
 foreach ($f in $files) { Copy-Item (Join-Path $here $f) $stage -Force }
 Copy-Item (Join-Path $here 'ui') $stage -Recurse -Force
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'fetch-openrgb.ps1') -Dest "$stage\openrgb"
 if ($LASTEXITCODE) { throw 'fetch-openrgb.ps1 failed' }
 [IO.File]::WriteAllText("$stage\rgbctl.cmd", "@echo off`r`n`"%~dp0python\python.exe`" -I `"%~dp0rgbctl.py`" %*`r`n")
-[IO.File]::WriteAllText("$stage\Install.cmd", "@echo off`r`ncd /d `"%~dp0`"`r`npowershell -NoProfile -ExecutionPolicy Bypass -File install.ps1`r`npause`r`n")
 Set-Content "$stage\version.txt" $Version -Encoding ascii
 [IO.File]::WriteAllText("$stage\SOURCE.txt", @"
 EqRGB $Version. Corresponding source (GPL): https://github.com/EQQX0/EqRGB  (tag v$Version)

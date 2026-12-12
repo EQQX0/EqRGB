@@ -51,6 +51,13 @@ class RepoTest(unittest.TestCase):
             if "*" not in name:
                 self.assertTrue(os.path.exists(os.path.join(ROOT, name)), name)
 
+    def test_the_zip_ships_the_repo_install_cmd(self):
+        """A second copy written by package.ps1 drifted: it dropped the options (-AllowUnprotected) Install.cmd gets."""
+        self.assertIn("install.ps1 %*", read("Install.cmd"))
+        script = read("package.ps1")
+        self.assertIn("'Install.cmd'", script)
+        self.assertNotIn('"$stage\\Install.cmd"', script)
+
     def test_secrets_are_ignored(self):
         ignore = read(".gitignore").splitlines()
         for name in ("control.token", "rgbd.token", "state.json", "config.json", "*.keystore", "*.jks", "/openrgb/", "install.log"):
