@@ -144,7 +144,7 @@ def summary(done):
     if done.get("manual"):
         parts.append("Open %s to put its lighting back." % ", ".join(done["manual"]))
     if done.get("not_installed"):
-        parts.append("%s isn't installed; pick an exit color in Original for those devices." % ", ".join(done["not_installed"]))
+        parts.append("%s isn't installed; pick an exit color for those devices with 'rgbctl exit'." % ", ".join(done["not_installed"]))
     if done.get("failed"):
         parts.append("Couldn't restart %s; open it yourself." % ", ".join(done["failed"]))
     return " ".join(parts)
