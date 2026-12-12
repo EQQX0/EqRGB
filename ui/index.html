@@ -778,7 +778,7 @@
         <span class="art" id="devArt" aria-hidden="true"></span>
         <div class="devtitle"><h2 id="devName"></h2><div class="tags" id="devTags"></div></div>
       </div>
-      <div class="parts dim" role="group" aria-label="Which part to color" id="devParts"></div>
+      <div class="parts dim" role="group" aria-label="Which one to color" id="devParts"></div>
     </section>
 
     <section class="card" id="coolerCard" data-on="cooler" aria-label="Cooler screen">
@@ -1099,23 +1099,38 @@ function safeColor(c) {
 // A target is "all", a group, a device id ("ram-1a2b3c4d") or one of its fan headers ("fans-1a2b3c4d:0").
 const groupOf = t => t.split("-")[0];
 const deviceOf = t => t.split(":")[0];
+// Devices with the same name share one tile; "ram-*Vengeance" stands for all of them.
+const stacks = () => {
+  const by = new Map();
+  for (const d of sortedDevices()) {
+    const key = d.group + "-*" + d.name.replace(/:/g, " ");
+    if (!by.has(key)) by.set(key, { key, group: d.group, brand: d.brand, members: [] });
+    by.get(key).members.push(d);
+  }
+  return [...by.values()].map(s => ({ ...s, label: s.members.length > 1 ? s.members[0].label.replace(/ \d+$/, "") : s.members[0].label }));
+};
+const stackOf = key => stacks().find(s => s.key === key);
+const idsOf = t => t.includes("-*") ? ((stackOf(t) || {}).members || []).map(d => d.id) : [t];
 function colorOf(t) {   // the same order as rgb.color_for: header, device, group, all
+  if (t.includes("-*")) return colorOf(idsOf(t)[0] || groupOf(t));
   if (t === "all") return S.color;
   const own = S.device_colors || {}, base = S.groups[groupOf(t)] || S.color;
   return t === groupOf(t) ? base : own[t] || own[deviceOf(t)] || base;
 }
-function setLocalColor(t, h) {   // mirrors rgb.set_group_color: a wider choice clears the narrower ones
-  let own = Object.entries(S.device_colors || {});
-  if (t === "all") { S.color = h; S.groups = {}; own = []; }
-  else if (t === groupOf(t)) { S.groups[t] = h; own = own.filter(([k]) => !k.startsWith(t + "-")); }
-  else own = [...own.filter(([k]) => k !== t && !k.startsWith(t + ":")), [t, h]];
-  S.device_colors = Object.fromEntries(own);
+function setLocalColor(target, h) {   // mirrors rgb.set_group_color: a wider choice clears the narrower ones
+  for (const t of idsOf(target)) {
+    let own = Object.entries(S.device_colors || {});
+    if (t === "all") { S.color = h; S.groups = {}; own = []; }
+    else if (t === groupOf(t)) { S.groups[t] = h; own = own.filter(([k]) => !k.startsWith(t + "-")); }
+    else own = [...own.filter(([k]) => k !== t && !k.startsWith(t + ":")), [t, h]];
+    S.device_colors = Object.fromEntries(own);
+  }
 }
 const sameColors = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
 
 // Every connected device, by group and brand. Rebuilt only when that list changes, so a colour drag or a phone's poll
 // doesn't move the focus or the scroll position.
-let devicesShown = "", partsShown = "", page = "home", openDevice = null;   // openDevice: whose own page is up
+let devicesShown = "", partsShown = "", page = "home", openDevice = null;   // openDevice: whose tile is open
 const connected = () => (S && S.connected) || [];
 // group order as the tabs have it, then brand, then name
 const sortedDevices = () => [...connected()].sort((a, b) => {
@@ -1124,8 +1139,10 @@ const sortedDevices = () => [...connected()].sort((a, b) => {
 });
 // A single device only takes color on its own page; everywhere else colors go to a whole group.
 function pickTarget() {
-  if (page !== "devices" || !connected().some(d => d.id === openDevice)) { openDevice = null; target = groupOf(target); }
-  else if (deviceOf(target) !== openDevice) target = openDevice;
+  const open = page === "devices" && openDevice && stackOf(openDevice);
+  if (!open) { openDevice = null; target = groupOf(target); return; }
+  const many = open.members.length > 1;
+  if (!(many && target === open.key) && !open.members.some(d => d.id === deviceOf(target))) target = many ? open.key : open.members[0].id;
 }
 
 // A drawing per kind of device; the parts that light up have class "led".
@@ -1142,9 +1159,25 @@ const ART = {
 };
 const art = d => `<svg viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${
   (d.group === "fans" ? (d.parts.length ? ART.motherboard : ART.fan) : ART[d.group] || ART.other)()}</svg>`;
-const tags = d => [GROUP_LABELS[d.group] || d.group, d.brand, d.leds ? d.leds + " LEDs" : d.detail,
-  d.parts.length ? d.parts.length + (d.parts.length === 1 ? " header" : " headers") : ""].filter(Boolean)
-  .map(t => `<i>${esc(t)}</i>`).join("") + (d.problem ? `<i class="bad">⚠ ${esc(d.problem)}</i>` : "");
+const tags = s => {
+  const d = s.members[0], n = s.members.length;
+  return [GROUP_LABELS[s.group] || s.group, s.brand, n > 1 ? n + (s.group === "ram" ? " sticks" : " devices") : "",
+    d.leds ? d.leds + (n > 1 ? " LEDs each" : " LEDs") : d.detail,
+    d.parts.length ? d.parts.length + (d.parts.length === 1 ? " header" : " headers") : ""].filter(Boolean)
+    .map(t => `<i>${esc(t)}</i>`).join("") + s.members.filter(m => m.problem)
+    .map(m => `<i class="bad">⚠ ${esc(n > 1 ? m.label + ": " + m.problem : m.problem)}</i>`).join("");
+};
+// The buttons on an open tile: every one of them at once, then each, then any fan headers.
+function choices(s) {
+  const many = s.members.length > 1, out = many ? [{ id: s.key, name: "All " + s.members.length }] : [];
+  s.members.forEach((d, i) => {
+    const n = String(i + 1);
+    if (many) out.push({ id: d.id, name: n });
+    else if (d.parts.length) out.push({ id: d.id, name: "Whole board" });
+    d.parts.forEach(p => out.push({ id: p.id, name: many ? n + ": " + p.name : p.name }));
+  });
+  return out;
+}
 
 function openDev(id) {
   openDevice = target = id;
@@ -1159,38 +1192,42 @@ function closeDev() {
 function targetName() {
   if (target === "all") return "All devices";
   if (target === groupOf(target)) return (TARGETS.find(t => t[0] === target) || [0, target])[1];
+  if (target.includes("-*")) return "All " + ((stackOf(target) || {}).label || "devices");
   const d = connected().find(d => d.id === deviceOf(target));
   if (!d) return "Device";
   const part = d.parts.find(p => p.id === target);
   return part ? part.name : d.label;
 }
 function renderDevices() {
-  const list = sortedDevices(), box = $("devices"), shown = JSON.stringify(list), d = list.find(x => x.id === openDevice);
-  $("devCount").textContent = list.length === 1 ? "1 connected" : list.length + " connected";
+  const list = stacks(), box = $("devices"), shown = JSON.stringify(list), d = list.find(x => x.key === openDevice);
+  const n = connected().length;
+  $("devCount").textContent = n === 1 ? "1 connected" : n + " connected";
   $("devList").hidden = !!d;
   $("devEdit").hidden = !d;
   if (shown !== devicesShown) {
     devicesShown = shown;
-    box.innerHTML = list.map(d => `<button class="tile" data-id="${esc(d.id)}"><span class="art" aria-hidden="true">${art(d)}</span>` +
-      `<span class="tname">${esc(d.label)}</span><span class="tags">${tags(d)}</span></button>`).join("") ||
+    box.innerHTML = list.map(s => `<button class="tile" data-id="${esc(s.key)}"><span class="art" aria-hidden="true">${art(s.members[0])}</span>` +
+      `<span class="tname">${esc(s.label)}</span><span class="tags">${tags(s)}</span></button>`).join("") ||
       `<p class="pnote">No devices found yet. Press Rescan.</p>`;
     box.querySelectorAll(".tile").forEach(b => b.onclick = () => openDev(b.dataset.id));
   }
   if (!d) return;
-  const key = d.id + shown;
+  const key = d.key + shown;
   if (key !== partsShown) {   // only when it changes, so a colour drag doesn't move the focus
     partsShown = key;
     $("devName").textContent = d.label;
-    $("devArt").innerHTML = art(d);
+    $("devArt").innerHTML = art(d.members[0]);
     $("devTags").innerHTML = tags(d);
-    $("devParts").innerHTML = d.parts.length ? [{ id: d.id, name: "Whole board" }, ...d.parts].map(p =>
-      `<button class="part" data-t="${esc(p.id)}"><span class="sw"></span>${esc(p.name)}</button>`).join("") : "";
+    const all = choices(d);
+    $("devParts").innerHTML = all.map(p => `<button class="part" data-t="${esc(p.id)}"><span class="sw"></span>${esc(p.name)}</button>`).join("");
     $("devParts").querySelectorAll(".part").forEach(b => b.onclick = () => { if (blocked(b)) return; target = b.dataset.t; render(); });
   }
   $("devParts").querySelectorAll(".part").forEach(b => {
     b.setAttribute("aria-pressed", b.dataset.t === target);
-    b.querySelector(".sw").style.background = "#" + colorOf(b.dataset.t);
+    const colors = [...new Set(idsOf(b.dataset.t).map(colorOf))].map(c => "#" + c);
+    b.querySelector(".sw").style.background = colors.length > 1 ? `linear-gradient(135deg, ${colors.join(", ")})` : colors[0];
   });
+  $("devIdent").hidden = target === d.key && d.members.length > 1;   // blinking is for telling one from the others
 }
 
 // ---------- rendering ----------
@@ -1525,7 +1562,8 @@ function setColor(h, skip) {
   S.mode = "static";
   render(skip);
   clearTimeout(sendTimer);
-  sendTimer = setTimeout(() => api.set_color(target, h), 40);
+  const ids = idsOf(target), to = ids.length > 1 ? ids : target;
+  sendTimer = setTimeout(() => api.set_color(to, h), 40);
 }
 
 // Toast once the user lets go / leaves the field, not on every drag tick.

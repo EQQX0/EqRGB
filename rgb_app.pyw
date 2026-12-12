@@ -589,8 +589,15 @@ class Api:
         s = self._app.state
         if s.get("mode") == "off":  # lights are off: colours are locked until they're switched back on
             return {"error": "Turn the lights on to change colors."}
+        targets = target if isinstance(target, list) else [target]  # a list: the like devices behind one tile
         try:
-            rgb.set_group_color(s, target, hexc)
+            if not targets:
+                raise ValueError("no target given")
+            new = dict(s)  # all or nothing: a bad entry must not leave half of them changed
+            new["groups"] = dict(s.get("groups") or {})
+            for t in targets:
+                rgb.set_group_color(new, t, hexc)
+            s.update(new)
         except ValueError as e:
             return {"error": str(e)}
         self._app.commit()
