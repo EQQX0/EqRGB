@@ -14,6 +14,7 @@ import glob
 import io
 import json
 import logging
+import mimetypes
 import os
 import queue
 import re
@@ -82,6 +83,7 @@ import qrcode  # noqa: E402
 import rgb  # noqa: E402
 import startup  # noqa: E402
 import updater  # noqa: E402
+import wallpaper  # noqa: E402
 import webview  # noqa: E402
 import winaccent  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -121,7 +123,7 @@ PHONE_METHODS = {"init", "identify", "set_color", "set_brightness", "set_mode", 
                  "update_preset", "delete_preset", "restore_preset", "restore_screen", "rescan", "set_sync_accent",
                  "monitors_off", "save_profile", "update_profile", "delete_profile", "restore_profile",
                  "apply_profile", "calibrate", "set_calibration", "reset_calibration", "apply_screen", "discard_staged", "log_client",
-                 "set_screen_details", "get_health", "fix_it"}
+                 "set_screen_details", "set_screen_on", "wallpaper_list", "set_wallpaper", "get_health", "fix_it"}
 APK_PATH = os.path.join(HERE, "android", "EqRGB.apk")
 CALIBRATION_TIMEOUT = 600  # seconds: a phone that wanders off mid-calibration can't leave the lights on a test color
 RESCAN_GAP = 30  # seconds between rescans: restarting OpenRGB again sooner tends to cost a RAM stick
@@ -245,6 +247,12 @@ class Handler(BaseHTTPRequestHandler):
                 f = os.path.join(PROFILES, name)
                 if re.fullmatch(r"[0-9a-f]{10}\.jpg", name) and os.path.exists(f):
                     self.send_file(f, "image/jpeg")
+                else:
+                    self.send_error(404)
+            elif path.startswith("/wallpaper/"):  # a Wallpaper Engine preview picture, by the id we listed it under
+                f = wallpaper.preview(path[len("/wallpaper/"):])
+                if f and os.path.exists(f):
+                    self.send_file(f, mimetypes.guess_type(f)[0] or "image/jpeg")
                 else:
                     self.send_error(404)
             elif path in UI_IMAGES:
@@ -441,7 +449,7 @@ class PhoneHandler(Handler):
                 self.send_json({"state": a.public_state(), "presets": a.presets, "profiles": a.profiles_public(),
                                 "status": a.status, "cooler": a.cooler_info(), "features": a.features(), "busy": a.busy_text, "msg": a.last_msg,
                                 "health": a.health_view()})
-            elif u.path.startswith(("/preview/", "/staged/", "/profiles/")):
+            elif u.path.startswith(("/preview/", "/staged/", "/profiles/", "/wallpaper/")):
                 Handler.do_GET(self)
             else:
                 self.send_error(404)
@@ -922,6 +930,15 @@ class Api:
     def set_screen_details(self, on):
         self._app.set_screen_details(bool(on))
 
+    def set_screen_on(self, on):
+        return self._app.set_screen_on(bool(on))
+
+    def wallpaper_list(self):
+        return self._app.wallpaper_list()
+
+    def set_wallpaper(self, wid, screen):
+        return self._app.set_wallpaper(wid, screen)
+
 
 def _logged_api(cls):
     """Wrap every public Api method so an exception is written to the log with its stack trace before it propagates.
@@ -1055,14 +1072,14 @@ class App:
         self.sync_screen()
 
     def sync_screen(self, after_job=False):
-        """Lights off blacks out the cooler screen; any other mode brings its picture back.
+        """Lights off, or the Screen switch off, blacks out the cooler screen; otherwise its picture comes back.
 
         after_job: called when a screen job ends. A job that failed isn't repeated that way (each try restarts
         DeepCool); the next lights change tries again.
         """
         if not cooler.installed():  # no DeepCool here: nothing to black out, and no log to fail on at every colour change
             return
-        want_dark = self.state["mode"] == "off"
+        want_dark = self.state["mode"] == "off" or bool(self.state.get("cooler_off"))
         if not after_job:
             self._screen_gave_up = None
         elif self._screen_gave_up == want_dark:
@@ -1086,7 +1103,7 @@ class App:
                 self._screen_gave_up = want_dark
                 raise
             self._screen_dark = want_dark
-        log.info("lights %s: %s the cooler screen", "off" if want_dark else "on", "blacking out" if want_dark else "restoring")
+        log.info("cooler screen: %s", "blacking out" if want_dark else "restoring")
         self.run_screen(go, "Turning the screen off…" if want_dark else "Turning the screen on…",
                         "Screen off" if want_dark else "Screen on", kind="cooler_blank" if want_dark else "cooler_unblank")
 
@@ -1616,7 +1633,45 @@ class App:
             rgb.save_state(self.state)
 
     def features(self):
-        return {"cooler": cooler.installed(), "groups": self.state.get("device_groups") or list(rgb.GROUPS)}
+        return {"cooler": cooler.installed(), "groups": self.state.get("device_groups") or list(rgb.GROUPS),
+                "wallpaper": wallpaper.install_dir() is not None}
+
+    # ----- wallpaper (Wallpaper Engine draws it; we only ask) -----
+    def wallpaper_list(self):
+        items = [{"id": w["id"], "title": w["title"], "type": w["type"],
+                  "preview": "/wallpaper/" + w["id"] if w["preview"] else ""} for w in wallpaper.wallpapers()]
+        return {"monitors": monitor_count(), "items": items,
+                "current": {str(n): wid for n, wid in wallpaper.current().items()}}
+
+    def set_wallpaper(self, wid, screen):
+        """screen: a screen number from 0, or -1 for all of them."""
+        count = monitor_count()
+        if not (isinstance(screen, int) and -1 <= screen < count):
+            return {"error": "That screen isn't connected."}
+        choice = {n: str(wid) for n in (range(count) if screen < 0 else [screen])}
+        try:
+            wallpaper.apply(choice)
+        except (RuntimeError, OSError) as e:
+            log.exception("couldn't set the wallpaper")
+            applog.event("wallpaper", ok=False, error=str(e)[:200])
+            return {"error": str(e) or "Couldn't set the wallpaper"}
+        applog.event("wallpaper", ok=True, screen=screen)
+        return {"ok": True}
+
+    def _profile_wallpapers(self, p):
+        """Show what the profile saved, on the screens that don't already. Returns what went wrong, or None."""
+        saved = p.get("wallpapers")
+        if not isinstance(saved, dict):
+            return None
+        shown, count = wallpaper.current(), monitor_count()
+        choice = {int(n): str(w) for n, w in saved.items() if str(n).isdigit() and int(n) < count and shown.get(int(n)) != w}
+        if not choice:
+            return None
+        try:
+            wallpaper.apply(choice)
+        except (RuntimeError, OSError) as e:
+            log.warning("profile %r: wallpaper not changed: %s", p.get("name"), e)
+            return "The wallpaper didn't change: %s" % e
 
     # ----- cooler -----
     def cooler_info(self):
@@ -1641,7 +1696,7 @@ class App:
             self._screen_flags = flags
             self.tray.update_menu()  # its cooler switches show the new state
         self._screen_flags = flags
-        return dict({"live": deepcool_running(), "name": name or default_name(src),
+        return dict({"live": deepcool_running(), "name": name or default_name(src), "on": not self.state.get("cooler_off"),
                      "url": "/preview/" + os.path.basename(dst)}, **flags)
 
     def cooler_watch(self):
@@ -1769,12 +1824,13 @@ class App:
 
     def _capture_profile(self, pid, name):
         """Copy what the cooler shows (the real picture, even while the lights have it blacked out) and the lighting."""
+        walls = {str(n): wid for n, wid in wallpaper.current().items()}
         if not cooler.installed():  # no cooler on this PC: a profile is just the lighting
             s = self.state
             return {"id": pid, "name": str(name).strip()[:24] or "Profile", "color": s["color"],
                     "groups": {g: c for g, c in s.get("groups", {}).items() if c != s["color"]},
                     "devices": dict(s.get("device_colors") or {}),
-                    "brightness": s.get("brightness", 100), "cooler_name": ""}
+                    "brightness": s.get("brightness", 100), "cooler_name": "", "wallpapers": walls}
         if self.screen_busy:
             raise RuntimeError("The cooler screen is busy, try again in a moment.")
         try:
@@ -1792,7 +1848,8 @@ class App:
         pic = s.get("cooler_name") if s.get("cooler_key") == key else default_name(cooler.active_media())
         groups = {g: c for g, c in s.get("groups", {}).items() if c != s["color"]}
         return {"id": pid, "name": str(name).strip()[:24] or "Profile", "color": s["color"], "groups": groups,
-                "devices": dict(s.get("device_colors") or {}), "brightness": s.get("brightness", 100), "cooler_name": pic or ""}
+                "devices": dict(s.get("device_colors") or {}), "brightness": s.get("brightness", 100), "cooler_name": pic or "",
+                "wallpapers": walls}
 
     def save_profile(self, name):
         try:
@@ -1831,7 +1888,8 @@ class App:
 
     def restore_profile(self, i, p):
         if isinstance(p, dict) and re.fullmatch(r"[0-9a-f]{10}", str(p.get("id", ""))) and not self._find_profile(p["id"]):
-            keep = {k: p[k] for k in ("id", "name", "color", "groups", "devices", "brightness", "cooler_name") if k in p}
+            keep = {k: p[k] for k in ("id", "name", "color", "groups", "devices", "brightness", "cooler_name", "wallpapers")
+                    if k in p}
             try:
                 keep = rgb.clean_lighting(keep)
             except (ValueError, TypeError) as e:
@@ -1891,6 +1949,7 @@ class App:
                 # Started before commit(): with the screen busy, commit's sync_screen leaves the cooler to this job.
                 self.run_screen(go, "Switching to %s…" % p["name"], "Profile %s is on" % p["name"], kind="profile_apply",
                                 meta={"name": p["name"], "source": source})
+        err = self._profile_wallpapers(p) or err
         log.info("profile applied: %r (from %s)%s", p["name"], source, "; " + err if err else "")
         self.commit()
         self.js("rgbState", self.public_state())
@@ -1995,12 +2054,61 @@ class App:
         def go():
             cooler.set_screen(path, spec)
             self._screen_dark = False  # the new picture replaced the black clip; sync_screen blanks it again if the lights are off
+            self._screen_switched_on()  # you put a picture up to see it
             key, _, _ = cooler_preview()
             self.state["cooler_name"], self.state["cooler_key"] = shown, key
             rgb.save_state(self.state)
         meta = dict(self._file_facts(path, source), name=shown, spec=media.normalize_spec(spec))
         log.info("put on cooler: %s spec=%s", shown, meta["spec"])
         self.run_screen(go, "Converting %s…" % shown, "Now on your cooler", kind="cooler_apply", meta=meta, src=path)
+
+    def set_screen_on(self, on):
+        """The Screen switch. Off plays the black clip and hides the readouts drawn over it; on brings back both.
+        DeepCool's own screen power setting is left alone."""
+        if self.screen_busy:
+            return {"error": "The cooler screen is busy, try again in a moment."}
+        was_off = bool(self.state.get("cooler_off"))
+        if on:
+            self.state.pop("cooler_off", None)
+        else:
+            self.state["cooler_off"] = True
+        rgb.save_state(self.state)
+        log.info("cooler screen -> %s", "on" if on else "off")
+
+        def go():
+            dark = not on or self.state["mode"] == "off"
+            try:
+                if on:
+                    self._screen_switched_on()
+                elif cooler.details():
+                    self.state["cooler_details_back"] = True
+                    cooler.details(False)
+                if dark:
+                    cooler.blank()
+                else:
+                    cooler.unblank()
+            except Exception:
+                self._screen_gave_up = dark
+                if was_off:
+                    self.state["cooler_off"] = True
+                else:
+                    self.state.pop("cooler_off", None)
+                raise
+            else:
+                self._screen_dark = dark
+            finally:
+                rgb.save_state(self.state)
+                if self.tray:
+                    self.tray.update_menu()
+        self.run_screen(go, "Turning the screen %s…" % ("on" if on else "off"),
+                        "Screen %s" % ("on" if on else "off"), kind="cooler_power")
+        return {"ok": True}
+
+    def _screen_switched_on(self):
+        """Forget the Screen switch being off, and give back the readouts it hid."""
+        self.state.pop("cooler_off", None)
+        if self.state.pop("cooler_details_back", False):
+            cooler.details(True)
 
     def set_screen_details(self, on):
         """Show or hide the readouts (time, CPU, temperature) DeepCool draws over the cooler picture."""
@@ -2013,6 +2121,7 @@ class App:
             if not cooler.restore():
                 raise RuntimeError("Nothing to restore")
             self._screen_dark = False  # the original replaced the black clip (see set_screen)
+            self._screen_switched_on()
             self.state.pop("cooler_name", None)
             self.state.pop("cooler_key", None)
             rgb.save_state(self.state)
@@ -2096,6 +2205,8 @@ class App:
             yield pystray.MenuItem("Rescan devices", lambda i, it: self.rescan())
             if cooler.installed() and self._screen_flags:
                 yield pystray.Menu.SEPARATOR
+                yield pystray.MenuItem("Cooler screen", lambda i, it: self.set_screen_on(bool(self.state.get("cooler_off"))),
+                                       checked=lambda it: not self.state.get("cooler_off"))
                 yield pystray.MenuItem("Cooler details", lambda i, it: self.set_screen_details(not self._screen_flags["details"]),
                                        checked=lambda it: bool(self._screen_flags.get("details")))
             yield pystray.Menu.SEPARATOR
@@ -2153,7 +2264,7 @@ def find_monitor(match=PREFERRED_MONITOR):
     return found[0] if found else None
 
 
-WINDOW_SIZE = (1200, 1150)  # header, profiles, lighting and cooler at full size, title bar included
+WINDOW_SIZE = (1100, 1040)  # header, profiles, lighting and cooler at about full size, title bar included
 
 
 def window_size(work_width, work_height):
@@ -2178,6 +2289,10 @@ def opening_size():
     except Exception:
         log.exception("couldn't read the screen size; opening at the smallest size")
     return 900, 600
+
+
+def monitor_count():
+    return max(1, ctypes.windll.user32.GetSystemMetrics(80))  # SM_CMONITORS
 
 
 def move_to_preferred_monitor():

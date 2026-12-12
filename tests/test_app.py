@@ -254,6 +254,129 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual(len(jobs), 1)  # lights are off, so the screen goes dark again
 
 
+class WallpaperTest(unittest.TestCase):
+    def setUp(self):
+        self.we = mock.MagicMock()
+        self.we.install_dir.return_value = "x"
+        self.we.current.return_value = {0: "aaaaaaaaaa", 1: "bbbbbbbbbb"}
+        self.we.wallpapers.return_value = [{"id": "aaaaaaaaaa", "title": "Waves", "type": "video", "preview": "C:/w.gif",
+                                            "project": "C:/secret/project.json"}]
+        for p in (mock.patch.object(m, "wallpaper", self.we), mock.patch.object(m, "monitor_count", return_value=2),
+                  mock.patch.object(m.rgb, "save_state"), mock.patch.object(m.cooler, "installed", return_value=False)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.a = bare_app()
+        for name in ("commit", "js", "tint"):
+            setattr(self.a, name, mock.Mock())
+
+    def test_the_list_gives_the_page_no_paths(self):
+        got = self.a.wallpaper_list()
+        self.assertEqual(got["items"], [{"id": "aaaaaaaaaa", "title": "Waves", "type": "video",
+                                         "preview": "/wallpaper/aaaaaaaaaa"}])
+        self.assertEqual((got["monitors"], got["current"]), (2, {"0": "aaaaaaaaaa", "1": "bbbbbbbbbb"}))
+
+    def test_one_screen_or_all_of_them(self):
+        self.a.set_wallpaper("aaaaaaaaaa", 1)
+        self.we.apply.assert_called_with({1: "aaaaaaaaaa"})
+        self.a.set_wallpaper("aaaaaaaaaa", -1)
+        self.we.apply.assert_called_with({0: "aaaaaaaaaa", 1: "aaaaaaaaaa"})
+
+    def test_a_screen_that_is_not_there_is_refused(self):
+        self.assertIn("error", self.a.set_wallpaper("aaaaaaaaaa", 5))
+        self.we.apply.assert_not_called()
+
+    def test_a_profile_keeps_the_wallpapers_and_brings_them_back(self):
+        self.a.save_profile("Night")
+        p = self.a.profiles[0]
+        self.assertEqual(p["wallpapers"], {"0": "aaaaaaaaaa", "1": "bbbbbbbbbb"})
+        self.we.current.return_value = {0: "bbbbbbbbbb", 1: "bbbbbbbbbb"}
+        self.a.apply_profile(p["id"])
+        self.we.apply.assert_called_once_with({0: "aaaaaaaaaa"})  # screen 2 already shows it
+
+    def test_a_wallpaper_that_is_gone_is_reported_and_the_lights_still_change(self):
+        self.a.save_profile("Night")
+        self.we.current.return_value = {}
+        self.we.apply.side_effect = RuntimeError("That wallpaper isn't on this PC any more.")
+        self.assertIn("error", self.a.apply_profile(self.a.profiles[0]["id"]))
+        self.a.commit.assert_called_once()
+
+
+class CoolerPowerTest(unittest.TestCase):
+    def setUp(self):
+        self.jobs = []
+        self.shown, self.dark = [True], [False]  # the readouts; the black clip
+        for name, fn in (("installed", lambda: True), ("is_blank", lambda: self.dark[0]),
+                         ("details", lambda on=None: self.shown[0] if on is None else self.shown.__setitem__(0, on)),
+                         ("blank", lambda: self.dark.__setitem__(0, True)),
+                         ("unblank", lambda: self.dark.__setitem__(0, False))):
+            p = mock.patch.object(m.cooler, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(m.rgb, "save_state")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def app(self, **state):
+        a = bare_app(**state)
+        a.run_screen = lambda fn, *args, **kw: self.jobs.append(fn)
+        return a
+
+    def test_off_blacks_out_and_hides_the_readouts_then_on_brings_both_back(self):
+        a = self.app()
+        a.set_screen_on(False)
+        self.jobs.pop()()
+        self.assertEqual((self.dark[0], self.shown[0]), (True, False))
+        a.set_screen_on(True)
+        self.jobs.pop()()
+        self.assertEqual((self.dark[0], self.shown[0]), (False, True))
+        self.assertNotIn("cooler_off", a.state)
+
+    def test_readouts_that_were_hidden_stay_hidden(self):
+        self.shown[0] = False
+        a = self.app()
+        for on in (False, True):
+            a.set_screen_on(on)
+            self.jobs.pop()()
+        self.assertFalse(self.shown[0])
+
+    def test_the_lights_do_not_wake_a_screen_that_was_switched_off(self):
+        a = self.app(cooler_off=True)
+        a._screen_dark = self.dark[0] = True
+        a.sync_screen()
+        self.assertEqual(self.jobs, [])
+
+    def test_turning_it_on_with_the_lights_off_leaves_it_dark(self):
+        a = self.app(mode="off", cooler_off=True)
+        self.dark[0] = True
+        a.set_screen_on(True)
+        self.jobs.pop()()
+        self.assertTrue(self.dark[0])
+
+    def test_a_failed_switch_goes_back(self):
+        a = self.app()
+        a.set_screen_on(False)
+        with mock.patch.object(m.cooler, "blank", side_effect=OSError("locked")):
+            with self.assertRaises(OSError):
+                self.jobs.pop()()
+        self.assertNotIn("cooler_off", a.state)
+
+    def test_a_busy_screen_refuses_the_switch(self):
+        a = self.app()
+        a.screen_busy = True
+        self.assertIn("error", a.set_screen_on(False))
+        self.assertNotIn("cooler_off", a.state)
+
+    def test_choosing_a_picture_switches_the_screen_back_on(self):
+        a = self.app(cooler_off=True, cooler_details_back=True)
+        self.shown[0] = False
+        a.set_screen("pic.png", "pic")
+        with mock.patch.object(m.cooler, "set_screen"), \
+                mock.patch.object(m, "cooler_preview", return_value=("k", "", "")):
+            self.jobs.pop()()
+        self.assertNotIn("cooler_off", a.state)
+        self.assertTrue(self.shown[0])
+
+
 class WatchTest(unittest.TestCase):
     def test_wake_watch_survives_an_error(self):
         a = bare_app(mode="off")
@@ -407,8 +530,8 @@ def health_app(known, present, **state):
 
 class WindowSizeTest(unittest.TestCase):
     def test_the_window_holds_the_controls_and_never_exceeds_the_screen(self):
-        self.assertEqual(m.window_size(2560, 1392), (1200, 1150))  # 1440p: the content at full size
-        self.assertEqual(m.window_size(1920, 1032), (1200, 1032))  # 1080p: all the height there is
+        self.assertEqual(m.window_size(2560, 1392), (1100, 1040))
+        self.assertEqual(m.window_size(1920, 1032), (1100, 1032))  # 1080p: all the height there is
         self.assertEqual(m.window_size(1024, 680), (1024, 680))
 
 
