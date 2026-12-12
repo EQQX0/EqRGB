@@ -576,7 +576,7 @@ class HealthTest(unittest.TestCase):
         for _ in range(m.HEALTH_AUTO_FIXES):
             a.check_health()
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES)
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES)
 
     def test_a_keyboard_that_shows_up_late_after_boot_keeps_being_tried(self):
@@ -590,7 +590,7 @@ class HealthTest(unittest.TestCase):
         a.check_health()
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
         a.auto_fixes, a.auto_fix_at = m.BOOT_AUTO_FIXES, 0
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
 
     def test_the_fix_it_button_starts_again(self):
@@ -609,13 +609,13 @@ class HealthTest(unittest.TestCase):
 
     def test_vendor_app_lighting_is_never_rescanned_over(self):
         a = health_app(["Keyboard", "Mouse"], ["Mouse"], mode="original")
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         a.rescan.assert_not_called()
 
     def test_icue_open_means_no_automatic_rescan(self):
         m.icue.running.return_value = True
         a = health_app(["Keyboard", "Mouse"], ["Mouse"])
-        self.assertEqual(a.check_health()["state"], "lost")
+        self.assertEqual(a.check_health()["state"], "ok")
         a.rescan.assert_not_called()
 
     def test_a_new_device_is_remembered_not_reported(self):
@@ -640,12 +640,6 @@ class HealthTest(unittest.TestCase):
         a = health_app(["Keyboard"], [])
         a.client, a.rescan_check = None, True
         self.assertEqual(a.check_health()["state"], "recovering")
-
-    def test_forgetting_a_device_stops_the_alarm(self):
-        a = health_app(["Keyboard", "Mouse"], ["Mouse"])
-        a.auto_fixes = m.HEALTH_AUTO_FIXES
-        self.assertEqual(a.forget_missing()["state"], "ok")
-        self.assertEqual(a.state["device_names"], ["Mouse"])
 
     def test_the_device_list_is_only_prepared_again_when_it_changes(self):
         a = health_app(["Keyboard"], ["Keyboard"])
@@ -673,7 +667,7 @@ class HealthTest(unittest.TestCase):
     def test_a_given_up_device_is_not_rescanned_for_at_the_next_start(self):
         a = health_app(["Keyboard", "Mouse"], ["Mouse"], given_up=["Keyboard"])
         h = a.check_health()
-        self.assertEqual((h["state"], h["missing"]), ("lost", ["Keyboard"]))
+        self.assertEqual((h["state"], h["missing"], h["devices"]), ("ok", [], 1))  # no warning, just what is there
         a.rescan.assert_not_called()
 
     def test_a_given_up_device_that_comes_back_is_looked_after_again(self):
@@ -692,11 +686,6 @@ class HealthTest(unittest.TestCase):
         a.client.devices = [Dev("Mouse")]
         a.check_health()
         self.assertEqual(a.rescan.call_count, m.HEALTH_AUTO_FIXES + 1)
-
-    def test_forgetting_a_device_also_drops_that_it_was_given_up_on(self):
-        a = health_app(["Keyboard", "Mouse"], ["Mouse"], given_up=["Keyboard"])
-        a.forget_missing()
-        self.assertEqual(a.state["given_up"], [])
 
     def test_a_phone_cannot_close_programs(self):
         self.assertNotIn("close_conflict", m.PHONE_METHODS | m.CONTROL_METHODS)

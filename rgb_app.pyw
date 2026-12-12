@@ -665,8 +665,6 @@ class Api:
     def fix_it(self):
         return self._app.fix_it()
 
-    def forget_missing(self):
-        return self._app.forget_missing()
 
 
     # ----- diagnostics -----
@@ -1376,8 +1374,8 @@ class App:
         return self.health
 
     def check_health(self):
-        """Look at the device list once. State is "ok"; "recovering" (a rescan is on its way); "lost" (devices that
-        were here are missing and the app has done what it can alone); or "down" (the lighting service is silent)."""
+        """Look at the device list once. State is "ok"; "recovering" (a rescan is on its way); or "down" (the lighting
+        service is silent). A device that stays away after those rescans is taken as unplugged: nothing is said."""
         client = self.client
         if client is None:
             if self.rescan_timer or self.rescan_check:
@@ -1407,7 +1405,7 @@ class App:
         if set(given_up) - set(missing):
             given_up = self._save_given_up(set(given_up) & set(missing))
         if not missing:
-            if self.health["state"] in ("lost", "recovering"):
+            if self.health["state"] == "recovering":
                 log.info("device health: all %d devices are back", len(names))
                 applog.event("devices_back", ok=True, devices=len(names), auto_fixes=self.auto_fixes)
             self.auto_fixes = 0
@@ -1437,7 +1435,7 @@ class App:
             self._set_health("recovering", devices=len(names), missing=missing, note="Looking for %s again" % who)
             self.rescan()
             return self.health
-        return self._set_health("lost", devices=len(names), missing=missing, note="%s not found" % who)
+        return self._set_health("ok", devices=len(names))
 
     def _save_given_up(self, names):
         """Remember which missing devices not to rescan for by ourselves again (the daemon reads this too)."""
@@ -1471,16 +1469,6 @@ class App:
         self.auto_fixes = 0
         applog.event("fix_it", ok=True, health=self.health["state"], missing=self.health["missing"])
         self.rescan()
-        return self.health_view()
-
-    def forget_missing(self):
-        """A device was unplugged for good: stop expecting it."""
-        if self.client is not None:
-            self.state["device_names"] = sorted({d.name for d in self.client.devices})
-            self.state["given_up"] = []
-            rgb.save_state(self.state)
-            applog.event("forget_missing", ok=True, devices=len(self.state["device_names"]))
-        self.check_health()
         return self.health_view()
 
     def wake_watch(self):
