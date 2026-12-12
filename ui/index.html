@@ -71,6 +71,11 @@
 
   /* ---------- header ---------- */
   header { display: flex; align-items: center; gap: 16px; position: relative; padding-bottom: 14px; }
+  .headside { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; min-width: 0; }
+  .headrow { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  /* phones order the header's controls themselves (below), so the two rows dissolve there */
+  .remote .headside, .remote .headrow { display: contents; }
+  @media (max-width: 640px) { .headside, .headrow { display: contents; } }
   /* A thin spectrum line under the header: the logo's ring, unrolled */
   header::after {
     content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; opacity: .55;
@@ -157,9 +162,12 @@
   .target .sw { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
 
   /* the devices of the selected group, under its button: brand, then each device and fan header */
-  .devices { display: flex; flex-direction: column; gap: 4px; max-height: 290px; overflow-y: auto; padding: 2px; }
-  .devices h3 { margin: 6px 4px 0; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-  .devrow { display: flex; gap: 6px; align-items: stretch; }
+  .advbtn { justify-content: center; min-height: 36px; margin-top: -6px; }
+  .advbtn svg { transition: transform .2s var(--ease); }
+  .advbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .devices { display: flex; flex-direction: column; gap: 8px; max-height: 224px; overflow-y: auto; padding: 2px; }
+  .devices h3 { margin: 4px 4px -2px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .devrow { display: flex; gap: 8px; align-items: stretch; }
   .devrow.part { margin-left: 22px; }
   .dev { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 10px; text-align: left; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
   .dev:hover { background: var(--surface-2); }
@@ -650,41 +658,48 @@
     <img class="logo" src="/logo.png" alt="" width="42" height="42">
     <h1>EqRGB</h1>
     <div class="spacer"></div>
-    <div class="pill" role="status"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
-    <button class="ghost upd" id="updateBtn" style="margin-left:0" hidden>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-      Update
-    </button>
-    <button class="ghost icon" id="diagBtn" style="margin-left:0" title="Logs and diagnostics" aria-label="Logs and diagnostics">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
-      <span class="badge" id="diagBadge" aria-hidden="true"></span>
-    </button>
-    <button class="ghost" id="phoneBtn" style="margin-left:0" title="Control this from your phone">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
-      Phone
-    </button>
-    <button class="ghost" id="settingsBtn" style="margin-left:0" title="Startup, closing and automatic rescan">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-      Settings
-    </button>
-    <button class="ghost" id="rescan" style="margin-left:0" title="A device not changing color? Restart OpenRGB and detect all devices again">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-      Rescan
-    </button>
-    <button class="ghost" id="original" style="margin-left:0" title="Put every device back the way it was before EqRGB first changed it. Pick any color to take over again.">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36"/><path d="M3 3v6h6"/></svg>
-      Original
-    </button>
-    <button class="ghost" id="monitorsOff" style="margin-left:0" title="Turn your monitors off. Move the mouse or press a key to wake them.">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-      Monitors off
-    </button>
-    <button class="switch" id="accentSw" role="switch" aria-checked="true" aria-label="Match Windows accent color" title="Make the Windows accent color (Start, taskbar, title bars) follow your lighting">
-      <span>Windows</span><span class="track"><span class="knob"></span></span>
-    </button>
-    <button class="switch" id="power" role="switch" aria-checked="true" aria-label="Lighting on or off">
-      <span>Lighting</span><span class="track"><span class="knob"></span></span>
-    </button>
+    <!-- two rows beside the logo, so the header fits without the window shrinking the whole app -->
+    <div class="headside">
+      <div class="headrow">
+        <div class="pill" role="status"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
+        <button class="switch" id="accentSw" role="switch" aria-checked="true" aria-label="Match Windows accent color" title="Make the Windows accent color (Start, taskbar, title bars) follow your lighting">
+          <span>Windows</span><span class="track"><span class="knob"></span></span>
+        </button>
+        <button class="switch" id="power" role="switch" aria-checked="true" aria-label="Lighting on or off">
+          <span>Lighting</span><span class="track"><span class="knob"></span></span>
+        </button>
+      </div>
+      <div class="headrow">
+        <button class="ghost upd" id="updateBtn" style="margin-left:0" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          Update
+        </button>
+        <button class="ghost icon" id="diagBtn" style="margin-left:0" title="Logs and diagnostics" aria-label="Logs and diagnostics">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+          <span class="badge" id="diagBadge" aria-hidden="true"></span>
+        </button>
+        <button class="ghost" id="phoneBtn" style="margin-left:0" title="Control this from your phone">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+          Phone
+        </button>
+        <button class="ghost" id="settingsBtn" style="margin-left:0" title="Startup, closing and automatic rescan">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          Settings
+        </button>
+        <button class="ghost" id="rescan" style="margin-left:0" title="A device not changing color? Restart OpenRGB and detect all devices again">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+          Rescan
+        </button>
+        <button class="ghost" id="original" style="margin-left:0" title="Put every device back the way it was before EqRGB first changed it. Pick any color to take over again.">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36"/><path d="M3 3v6h6"/></svg>
+          Original
+        </button>
+        <button class="ghost" id="monitorsOff" style="margin-left:0" title="Turn your monitors off. Move the mouse or press a key to wake them.">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          Monitors off
+        </button>
+      </div>
+    </div>
   </header>
 
   <section class="health" id="health" role="region" aria-label="Device health" aria-live="polite">
@@ -724,6 +739,9 @@
       </div>
 
       <div class="targets dim" role="group" aria-label="Device group" id="targets"></div>
+      <button class="ghost advbtn" id="advanced" aria-expanded="false" aria-controls="devices" hidden><span id="advText">Advanced</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
       <div class="devices dim" role="group" aria-label="Devices in this group" id="devices" hidden></div>
 
       <div class="editor dim">
@@ -1092,7 +1110,7 @@ const sameColors = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === 
 
 // The connected devices of the selected group, by brand. Rebuilt only when that list changes, so a colour drag or a
 // phone's poll doesn't move the focus or the scroll position.
-let devicesShown = "";
+let devicesShown = "", advanced = false;   // the list stays behind "Advanced": most of the time a group is all you color
 const connected = () => (S && S.connected) || [];
 function targetName() {
   if (target === "all") return "All devices";
@@ -1106,7 +1124,12 @@ function renderDevices() {
   const g = groupOf(target), list = target === "all" ? [] : connected().filter(d => d.group === g);
   if (target !== g && !list.some(d => d.id === deviceOf(target))) target = g;   // that device is gone
   const box = $("devices"), shown = JSON.stringify([g, list]);
-  box.hidden = !list.length;
+  box.hidden = !advanced || !list.length;
+  const more = $("advanced");
+  more.hidden = !list.length;
+  more.setAttribute("aria-expanded", advanced);
+  // a device with a problem shows on the button too, so it isn't missed while the list is closed
+  $("advText").textContent = (list.some(d => d.problem) ? "⚠ " : "") + "Advanced";
   if (shown !== devicesShown) {
     devicesShown = shown;
     const row = (id, name, sub, problem, part) =>
@@ -1432,6 +1455,12 @@ function render(skip) {
   applyLocks();
   markProfiles();
 }
+
+$("advanced").onclick = () => {
+  advanced = !advanced;
+  if (!advanced) target = groupOf(target);   // colors never go to a device you can't see
+  render();
+};
 
 // ---------- edits ----------
 let sendTimer = null;

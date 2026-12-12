@@ -405,6 +405,13 @@ def health_app(known, present, **state):
     return a
 
 
+class WindowSizeTest(unittest.TestCase):
+    def test_the_window_holds_the_controls_and_never_exceeds_the_screen(self):
+        self.assertEqual(m.window_size(2560, 1392), (1200, 1150))  # 1440p: the content at full size
+        self.assertEqual(m.window_size(1920, 1032), (1200, 1032))  # 1080p: all the height there is
+        self.assertEqual(m.window_size(1024, 680), (1024, 680))
+
+
 class DeviceListTest(unittest.TestCase):
     def setUp(self):
         for target, name in ((m.rgb, "save_state"), (m.applog, "event")):
