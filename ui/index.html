@@ -53,7 +53,7 @@
     user-select: none;
     overflow: hidden;
   }
-  html { scrollbar-width: none; }
+  html { scrollbar-width: none; }   /* no bar, so scrolling never changes the width */
   html::-webkit-scrollbar { display: none; }   /* page still scrolls if a tiny window needs it, just no bar */
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -67,7 +67,7 @@
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
   body { display: flex; overflow: auto; }
-  .app { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 1180px; margin: auto; padding: 18px 22px 22px; gap: 16px; }
+  .app { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; max-width: 1180px; margin: 0 auto; padding: 18px 22px 22px; gap: 16px; }
 
   /* ---------- header ---------- */
   header { display: flex; align-items: center; gap: 16px; position: relative; padding-bottom: 14px; }
@@ -162,7 +162,8 @@
   .target .sw { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 0 1px rgba(0,0,0,.4); }
 
   /* the devices of the selected group, under its button: brand, then each device and fan header */
-  .advbtn { justify-content: center; min-height: 36px; margin-top: -6px; }
+  .advbtn { margin-left: auto; justify-content: center; min-width: 128px; }   /* same width with or without the ⚠ */
+  .advbtn ~ #calOpen { margin-left: 0; }
   .advbtn svg { transition: transform .2s var(--ease); }
   .advbtn[aria-expanded="true"] svg { transform: rotate(180deg); }
   .devices { display: flex; flex-direction: column; gap: 8px; max-height: 224px; overflow-y: auto; padding: 2px; }
@@ -178,6 +179,11 @@
   .dev small.problem { color: var(--bad); }
   .devrow .ident { flex: none; align-self: center; }
   @media (pointer: coarse) { .devices { max-height: none; } .dev { min-height: 52px; } }
+  .devcard { align-self: stretch; animation: fadeIn .18s var(--ease); }
+  .devcard .card-head button { margin-left: auto; }
+  .devcard .devices { flex: 1 1 0; min-height: 0; max-height: none; }   /* scrolls inside; never makes the row taller */
+  main.picking #coolerCard { display: none; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
   .editor { display: flex; gap: 16px; align-items: stretch; }
   .preview {
@@ -195,7 +201,7 @@
   .hex:focus-within { border-color: var(--focus); }
   .hex span { color: var(--faint); }
   .hex input { border: 0; background: none; width: 100%; outline: none; text-transform: uppercase; letter-spacing: 1px; font: inherit; }
-  .which { font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .which { width: 92px; flex: none; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .chan { display: grid; grid-template-columns: 14px 1fr 58px; align-items: center; gap: 12px; }
   .chan b { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -709,6 +715,9 @@
     <!-- Lighting -->
     <section class="card lighting" id="lighting" aria-label="Lighting">
       <div class="card-head"><h2>Lighting</h2><span class="off-note">Lights are off. Turn them on to change colors.</span>
+        <button class="ghost advbtn" id="advanced" aria-expanded="false" aria-controls="devices" hidden><span id="advText">Advanced</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
         <button class="ghost" id="calOpen" title="Make every device show the same color">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
           Calibrate
@@ -716,9 +725,6 @@
       </div>
 
       <div class="targets dim" role="group" aria-label="Device group" id="targets"></div>
-      <button class="ghost advbtn" id="advanced" aria-expanded="false" aria-controls="devices" hidden><span id="advText">Advanced</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
       <div class="devices dim" role="group" aria-label="Devices in this group" id="devices" hidden></div>
 
       <div class="editor dim">
@@ -746,6 +752,10 @@
     </section>
 
     <!-- Cooler -->
+    <section class="card devcard" id="devcard" aria-label="Devices" hidden>
+      <div class="card-head"><h2>Devices</h2><button class="ghost" id="devDone">Done</button></div>
+    </section>
+
     <section class="card" id="coolerCard" aria-label="Cooler screen">
       <div class="card-head">
         <h2>Cooler screen</h2>
@@ -1092,8 +1102,13 @@ function renderDevices() {
   if (target !== g && !list.some(d => d.id === deviceOf(target))) target = g;   // that device is gone
   const box = $("devices"), shown = JSON.stringify([g, list]);
   box.hidden = !advanced || !list.length;
+  const wide = roomy.matches, host = wide ? $("devcard") : $("lighting");
+  if (box.parentNode !== host) host.insertBefore(box, wide ? null : $("lighting").querySelector(".editor"));
+  $("devcard").hidden = !wide || box.hidden;
+  document.querySelector("main").classList.toggle("picking", !$("devcard").hidden);
   const more = $("advanced");
-  more.hidden = !list.length;
+  more.hidden = !FEATURES.groups.length;
+  more.style.visibility = list.length ? "" : "hidden";   // "All" has no list; keep the header still
   more.setAttribute("aria-expanded", advanced);
   // a device with a problem shows on the button too, so it isn't missed while the list is closed
   $("advText").textContent = (list.some(d => d.problem) ? "⚠ " : "") + "Advanced";
@@ -1412,6 +1427,9 @@ function render(skip) {
   markProfiles();
 }
 
+const roomy = matchMedia("(min-width: 881px)");   // two columns; the CSS breakpoint
+roomy.addEventListener("change", () => render());
+$("devDone").onclick = () => { $("advanced").click(); $("advanced").focus(); };
 $("advanced").onclick = () => {
   advanced = !advanced;
   if (!advanced) target = groupOf(target);   // colors never go to a device you can't see
@@ -2045,37 +2063,18 @@ if (REMOTE) {
   };
 }
 
-// scale the whole layout up to fill big / maximized windows
-// Binary-search the largest zoom at which the page doesn't scroll, so the whole app always fits
-// (no hard-coded size guesses; works for any window shape, taskbar, or content change).
-let fitQueued = false;
-const scroller = () => document.scrollingElement || document.documentElement;
-const overflowing = () => { const e = scroller(); return e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1; };
+// Scale to the window, and only to the window: opening a list or a banner must never resize everything.
+// REF is the size the layout is drawn for; taller content scrolls.
+const REF_W = 1060, REF_H = 1090, GROW = 0.6;   // GROW: use 60% of extra room, so maximized stays compact
 function fit() {
   const app = document.querySelector(".app");
   if (REMOTE) { app.style.zoom = ""; return; }    // phones just scroll; the layout is already responsive
-  const fits = z => { app.style.zoom = z; return !overflowing(); };
-  // On big windows only use 60% of the extra room, so a maximized app stays compact and centered
-  // instead of stretching edge to edge. Windows that need <= 1x are untouched.
-  const GROW = 0.6;
-  const soften = z => z > 1 ? 1 + (z - 1) * GROW : z;
-  let lo = 0.6, hi = 3;
-  if (fits(hi)) { app.style.zoom = soften(hi); return; }  // fits even at max zoom
-  if (!fits(lo)) { app.style.zoom = lo; return; }         // tiny window: let it scroll
-  for (let i = 0; i < 12; i++) {
-    const mid = (lo + hi) / 2;
-    if (fits(mid)) lo = mid; else hi = mid;
-  }
-  app.style.zoom = soften(lo * 0.985);           // small margin against rounding
+  let z = Math.min(innerWidth / REF_W, innerHeight / REF_H);
+  z = Math.max(0.6, z > 1 ? 1 + (z - 1) * GROW : z);
+  app.style.zoom = z;
+  app.style.marginTop = Math.max(0, (innerHeight / z - REF_H) / 2) + "px";
 }
-const queueFit = () => { if (!fitQueued) { fitQueued = true; setTimeout(() => { fitQueued = false; fit(); }, 16); } };
-addEventListener("resize", queueFit);
-// Re-fit whenever content changes: size changes, nodes added/removed (preset form, wrapping rows), attribute toggles.
-new ResizeObserver(queueFit).observe(document.querySelector("main"));
-// (watch <main>, not .app: fit() itself changes .app's style and must not re-trigger itself)
-new MutationObserver(queueFit).observe(document.querySelector("main"), { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
-// Safety net: if anything ever ends up clipped, fix it within half a second.
-setInterval(() => { if (overflowing()) fit(); }, 500);
+addEventListener("resize", fit);
 fit();
 
 window.addEventListener("pywebviewready", async () => {

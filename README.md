@@ -186,7 +186,7 @@ Razer devices that keep their own colors are usually being driven by Razer Synap
 
 Close iCUE and OpenRGB before using this app. Two programs talking to the RAM at once can push Corsair sticks into bootloader mode, where they ignore colors until iCUE's service resets them.
 
-The cooler screen feature needs a DeepCool LT-series cooler with the DeepCool app installed. The **Screen** switch sets the panel's brightness: 0 when you turn it off and 100 when you turn it on. Off also hides the time and temperature readouts, and on brings them back. Your picture stays in place and the panel stays powered. Choosing a new picture switches it back on.
+The cooler screen feature needs a DeepCool LT-series cooler with the DeepCool app installed. The **Screen** switch turns the picture off: the app plays a black clip and hides the readouts, and puts both back when you switch it on. The panel itself stays powered. Choosing a new picture switches it back on.
 
 ## Security notes
 

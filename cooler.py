@@ -272,28 +272,6 @@ def details(on=None):
     return bool(on)
 
 
-def brightness(level, details=None):
-    """Set the screen's brightness, 0 (dark) to 100, and with details=True/False show or hide the readouts too.
-    Closes DeepCool once, for a moment, when it has to change either."""
-    keys = [k for k in deepcool_db.read_all() if k.endswith("_modelConfig")]
-    if not keys:
-        raise RuntimeError("Can't find the cooler's brightness in DeepCool's database. Open the DeepCool app once first.")
-    changes = [(k, "brightnessControl", level) for k in keys]
-    if details is not None:
-        changes += [(k, "DataDisplay", bool(details)) for k in _detail_keys()]
-    changes = [(k, field, v) for k, field, v in changes if deepcool_db.read_json(k).get(field) != v]
-    if not changes:
-        return
-    stop_app()
-    try:
-        deepcool_db.backup()
-        for k, field, v in changes:
-            deepcool_db.set_json_field(k, [field], v)
-    finally:
-        start_app()
-    log.info("screen brightness: %d, details: %s", level, "unchanged" if details is None else details)
-
-
 if __name__ == "__main__":
     applog.setup("cooler-cli")
     if len(sys.argv) < 2:
