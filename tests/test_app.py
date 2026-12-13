@@ -483,9 +483,9 @@ def health_app(known, present, **state):
 
 class WindowSizeTest(unittest.TestCase):
     def test_the_window_holds_the_controls_and_never_exceeds_the_screen(self):
-        self.assertEqual(m.window_size(2560, 1392), (1100, 1040))
-        self.assertEqual(m.window_size(1920, 1032), (1100, 1032))  # 1080p: all the height there is
-        self.assertEqual(m.window_size(1024, 680), (1024, 680))
+        self.assertEqual(m.window_size(2560, 1392), (900, 860))
+        self.assertEqual(m.window_size(1920, 1032), (900, 860))  # 1080p: room to spare
+        self.assertEqual(m.window_size(1024, 680), (900, 680))
 
 
 class DeviceListTest(unittest.TestCase):

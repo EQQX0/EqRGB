@@ -2203,7 +2203,7 @@ def find_monitor(match=PREFERRED_MONITOR):
     return found[0] if found else None
 
 
-WINDOW_SIZE = (1100, 1040)  # header, profiles, lighting and cooler at about full size, title bar included
+WINDOW_SIZE = (900, 860)  # title bar included; the page scales its controls down to fit (ui/index.html fit())
 
 
 def window_size(work_width, work_height):
