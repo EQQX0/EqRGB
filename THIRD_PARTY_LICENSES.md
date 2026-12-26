@@ -48,6 +48,14 @@ A source install gets these from pip. The release zip includes them, installed u
 
 `android/` is original code. `android/build.ps1` downloads Google's R8 (BSD-3-Clause / Apache-2.0) and uses the Android SDK and a JDK at build time. None of these are committed. The signing key is yours and is never committed.
 
+## GravaStar mouse protocol
+
+`compx.py` is original code. The USB protocol it speaks was learned from the published work of these projects; none of their code is included:
+
+- oh-my-gravastar (github.com/quangdang46/oh-my-gravastar, MIT): commands, checksum, lighting addresses
+- vitruvian-core (github.com/VitruvianSoftware/vitruvian-core, Apache-2.0): lighting record
+- OpenMouse mouse-protocol (github.com/OpenMouse-Project/mouse-protocol, AGPL-3.0): the host-control step before reads and writes
+
 ## Not redistributed
 
 - DeepCool and Corsair software are separate products that the app can work alongside. Nothing from them is included.

@@ -22,6 +22,7 @@ import threading
 import time
 
 import applog
+import compx
 import diag
 import rgb
 import rgbcore_client as rc
@@ -75,6 +76,7 @@ def _start_core():
     rgb.start_pawnio()  # OpenRGB opens the driver while it detects; a stopped one means no RAM
     try:
         core = rc.SdkBackend(log_level=rgb.CFG.get("core_log_level", "info"), on_restart=_after_restart)
+        core = compx.Backend(core, on_found=_reapply, on_original=_remember)  # the mouse OpenRGB does not know
         _client, _core, _start_error = rc.Client(core), core, None
     except Exception as e:
         if core is not None:
@@ -93,13 +95,23 @@ def _after_restart():
     """OpenRGB exited and SdkBackend started it again: it has forgotten the colours, so apply them again, with
     prepare() checking the zone sizes (in a thread: the request that noticed still holds the backend's lock)."""
     applog.event("core_restart", ok=True, restarts=_core.debug()["restarts"] if _core else None)
+    _reapply()
 
+
+def _remember(core):
+    """The mouse's lighting could be read for the first time, and nothing has been written to it yet."""
+    with _busy:  # not while a detection saves originals too
+        rgb.remember_originals(core)
+
+
+def _reapply():
+    """Apply the saved colours to a device list that changed, without making the caller wait."""
     def go():
         with _busy:
             try:
                 _refresh_and_apply()
             except Exception:
-                _log.exception("could not apply the colours after OpenRGB restarted")
+                _log.exception("could not apply the colours again")
     threading.Thread(target=go, daemon=True, name="reapply").start()
 
 

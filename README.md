@@ -17,9 +17,12 @@ Tested on one PC only (Windows 11):
 - 4x Corsair Vengeance RGB DDR5 (SMBus, needs the PawnIO driver)
 - ASUS B650E MAX GAMING WIFI (Aura USB, three ARGB fan headers)
 - Logitech G515 RAPID TKL keyboard and G502 HERO mouse (via Lightspeed receiver)
+- GravaStar Mercury M2 mouse (via its 2.4 GHz receiver; its cable is untested)
 - DeepCool LT360 VISION cooler screen
 
 OpenRGB 1.0 supports keyboards, mice, motherboards, GPUs, RAM, fans, coolers and strips from many brands. Only the hardware above has been tried here.
+
+OpenRGB does not know the GravaStar Mercury M2, so EqRGB sets that mouse's color itself (`compx.py`). The mouse keeps its lighting in its own memory, which wears a little with every write, so EqRGB writes a color only once you stop changing it and only when it differs from what the mouse holds. That also means the color stays in the mouse when you use it on another PC. Its DPI, buttons and effects are left alone, and other GravaStar mice are not touched.
 
 OpenRGB probes many buses, including SMBus on the motherboard. Close OpenRGB and iCUE before you start this app.
 

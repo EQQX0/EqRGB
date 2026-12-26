@@ -19,6 +19,8 @@ Use this with `python rgb.py --diagnose` and the logs to find which step broke.
    - `set_colors` answers 0 (per-LED colours sent), 1 (mode colour sent), 2 (the mode takes no colour) or 3 (no LEDs). 2 and 3 are logged by `rgb.apply` with the reason.
 7. **OpenRGB.** `openrgb\OpenRGB.exe --server` applies the mode or LED packet to the controller. Its log is `cache\core\logs\OpenRGB_<time>.log`. Errors there (PawnIO, SMBus, a controller refusing a mode) end up in the diagnosis's "Last errors and warnings".
 
+8. **GravaStar mouse.** OpenRGB does not know it, so `compx.Backend` (around `SdkBackend` in the daemon) takes the requests that carry its key and answers at once. A thread writes the colour when it has not changed for 0.25 s. The mouse dozes after a few idle seconds and gets the latest colour once it moves, tried every second; until then the diagnosis has `gravastar.waiting` true. After 3 writes the mouse did not keep, it stops until the next colour change. Log: "GravaStar Mercury M2: ..." in the daemon's `rgbd` log.
+
 Colours that "do not change" with no error anywhere usually mean one of: the device's active mode takes no colour (result 2, see the diagnosis hint), the mode's brightness is at its minimum (hint "brightness at the minimum"), another RGB program overrides it (hint "Other RGB programs are running"), or an ARGB header has 0 LEDs (result 3, hint "has 0 LEDs").
 
 ## Monitors off
