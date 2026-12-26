@@ -170,7 +170,7 @@ def group_of(dev):
 # ---- single devices: each stick, keyboard or mouse, and each fan header, can have a colour of its own ----
 _BRANDS = ("ASUS", "Corsair", "Logitech", "Razer", "SteelSeries", "MSI", "Gigabyte", "NZXT", "Lian Li", "Cooler Master",
            "HyperX", "Thermaltake", "ASRock", "Glorious", "Roccat", "EVGA", "G.Skill", "Kingston", "Crucial",
-           "Redragon", "Sony")
+           "Redragon", "Sony", "GravaStar")
 TARGET = re.compile(r"(%s)-[0-9a-f]{8}(:\d{1,2})?" % "|".join(GROUPS))  # a device id, or with ":n" one of its headers
 LAST_APPLY = {}  # device id -> {"ok", "note"}: what the latest apply() did with it, for the app and diagnostics
 
@@ -493,6 +493,8 @@ def readable(saved):
     """Whether a saved device holds lighting OpenRGB really read. Most controllers can't be read back: OpenRGB then
     reports a colour mode (Direct, Static) or Off with every colour black, and restoring that would switch the lights
     off. Effect modes that take no colour (Rainbow) are real readings."""
+    if saved.get("raw"):  # the bytes a mouse of compx.py really holds
+        return True
     takes_colour = saved.get("color_mode") in (1, 2)  # ModeColors PER_LED, MODE_SPECIFIC
     black = not any(saved.get("leds") or []) and not any(saved.get("mode_colors") or [])
     return not (black and (takes_colour or str(saved.get("mode", "")).lower() == "off"))

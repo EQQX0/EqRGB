@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 importlib.import_module("sdk_stub")  # puts the repo on sys.path, keeps logs out of the checkout
+import compx
 import rgb
 import rgbcore_client as rc
 import rgbd
@@ -20,7 +21,8 @@ class DaemonLogicTest(unittest.TestCase):
                                  (rgb, "stop_helper", lambda: False), (rgb, "start_helper", lambda: None),
                                  (rgb, "start_pawnio", lambda: False),
                                  (rgbd, "_log_diagnosis", lambda: None), (rgbd, "time", mock.Mock()),
-                                 (rgbd, "_revive_failed", 0.0)):
+                                 (rgbd, "_revive_failed", 0.0),
+                                 (compx, "find", lambda: [])):  # never the mouse on this PC
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -28,6 +30,23 @@ class DaemonLogicTest(unittest.TestCase):
         p = mock.patch.object(rgbd, "_refresh_and_apply", lambda: self.applied.append(1))
         p.start()
         self.addCleanup(p.stop)
+
+    def test_a_gravastar_mouse_is_added_and_coloured_when_it_turns_up(self):
+        core = mock.Mock()
+        core.devices.return_value = []
+        kept = []
+        with mock.patch.object(rc, "SdkBackend", return_value=core), \
+                mock.patch.object(rgb, "remember_originals", kept.append), \
+                mock.patch.object(rgbd.threading, "Thread", lambda target, args=(), **kw: mock.Mock(start=lambda: target(*args))):
+            with mock.patch.object(compx.Backend, "_run", lambda self, stop: None):
+                rgbd._start_core()
+            self.addCleanup(rgbd._core.shutdown)
+            self.assertIsInstance(rgbd._core, compx.Backend)
+            self.applied.clear()
+            rgbd._core._on_found()
+            self.assertEqual(self.applied, [1])
+            rgbd._core._on_original(rgbd._core)
+            self.assertEqual(kept, [rgbd._core])
 
     def test_failed_start_keeps_the_reason(self):
         with mock.patch.object(rc, "SdkBackend", side_effect=TimeoutError("no SDK server")):
@@ -58,7 +77,7 @@ class DaemonLogicTest(unittest.TestCase):
         with mock.patch.object(rc, "SdkBackend", return_value=core) as make:
             rgbd._rescan()
         make.assert_called_once()
-        self.assertIs(rgbd._core, core)
+        self.assertIs(rgbd._core._core, core)  # inside compx.Backend
         self.assertIsNone(rgbd._start_error)
         self.assertEqual(self.applied, [1])
         core.rescan.assert_not_called()  # a fresh start detects anyway
